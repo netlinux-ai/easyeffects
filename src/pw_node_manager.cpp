@@ -521,8 +521,7 @@ void NodeManager::onNodeInfo(void* object, const pw_node_info* info) {
   };
 
   auto connect_to_ee_source = [&] {
-    if (DbMain::processAllInputs() && !nd->nd_info->is_blocklisted &&
-        !DbMain::inputSourceBlocklist().contains(DbStreamInputs::inputDevice())) {
+    if (models::Nodes::should_process_inputs() && !nd->nd_info->is_blocklisted) {
       // target.node for backward compatibility with old PW session managers
       nm->metadata_manager.set_property(nd->nd_info->id, "target.node", "Spa:Id",
                                         util::to_string(nm->ee_source_node.id).c_str());

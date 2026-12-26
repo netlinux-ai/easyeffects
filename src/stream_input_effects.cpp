@@ -54,6 +54,10 @@ StreamInputEffects::StreamInputEffects(pw::Manager* pipe_manager) : EffectsBase(
   connect(
       pm, &pw::Manager::sourceAdded, this,
       [&](pw::NodeInfo node) {
+        if (!DbMain::enableInputPipeline()) {
+          return;
+        }
+
         if (node.name == DbStreamInputs::inputDevice()) {
           if (DbMain::bypass() && DbMain::resetBypassOnDeviceChange()) {
             DbMain::setBypass(false);
@@ -71,6 +75,10 @@ StreamInputEffects::StreamInputEffects(pw::Manager* pipe_manager) : EffectsBase(
   connect(
       DbStreamInputs::self(), &DbStreamInputs::inputDeviceChanged, this,
       [&] {
+        if (!DbMain::enableInputPipeline()) {
+          return;
+        }
+
         const auto name = DbStreamInputs::inputDevice();
 
         if (name.isEmpty()) {
@@ -94,6 +102,10 @@ StreamInputEffects::StreamInputEffects(pw::Manager* pipe_manager) : EffectsBase(
   connect(
       DbStreamInputs::self(), &DbStreamInputs::pluginsChanged, this,
       [&] {
+        if (!DbMain::enableInputPipeline()) {
+          return;
+        }
+
         if (DbMain::bypass()) {
           DbMain::setBypass(false);
 
@@ -111,7 +123,7 @@ StreamInputEffects::StreamInputEffects(pw::Manager* pipe_manager) : EffectsBase(
   connect(
       pm, &pw::Manager::sourceRouteChanged, this,
       [](pw::NodeInfo node) {
-        if (node.name == DbStreamInputs::inputDevice()) {
+        if (DbMain::enableInputPipeline() && node.name == DbStreamInputs::inputDevice()) {
           presets::Manager::self().autoload(PipelineType::input, node.name, node.device_route_description);
         }
       },
@@ -145,6 +157,10 @@ StreamInputEffects::StreamInputEffects(pw::Manager* pipe_manager) : EffectsBase(
   connect(
       DbStreamOutputs::self(), &DbStreamOutputs::outputDeviceChanged, this,
       [&] {
+        if (!DbMain::enableInputPipeline()) {
+          return;
+        }
+
         if (DbMain::bypass() && DbMain::resetBypassOnDeviceChange()) {
           DbMain::setBypass(false);
 
@@ -152,6 +168,17 @@ StreamInputEffects::StreamInputEffects(pw::Manager* pipe_manager) : EffectsBase(
         }
 
         set_bypass();
+      },
+      Qt::QueuedConnection);
+
+  connect(
+      DbMain::self(), &DbMain::enableInputPipelineChanged, this,
+      [&] {
+        util::debug(DbMain::enableInputPipeline() ? "Enabling the input pipeline" : "Disabling the input pipeline");
+
+        set_bypass();
+
+        autoload_current_device();
       },
       Qt::QueuedConnection);
 
@@ -181,6 +208,10 @@ StreamInputEffects::~StreamInputEffects() {
 }
 
 void StreamInputEffects::autoload_current_device() {
+  if (!DbMain::enableInputPipeline()) {
+    return;
+  }
+
   const auto name = DbStreamInputs::inputDevice();
 
   if (name.isEmpty()) {
@@ -208,6 +239,10 @@ auto StreamInputEffects::apps_want_to_play() -> bool {
 }
 
 void StreamInputEffects::update_pipeline() {
+  if (!DbMain::enableInputPipeline()) {
+    return;
+  }
+
   auto rebuild = [this] {
     if (apps_want_to_play()) {
       if (list_proxies.empty()) {
@@ -271,6 +306,14 @@ void StreamInputEffects::on_link_removed() {
 }
 
 void StreamInputEffects::connect_filters() {
+  // Every path that links the input device goes through here
+
+  if (!DbMain::enableInputPipeline()) {
+    util::debug("The input pipeline is disabled. Aborting the link");
+
+    return;
+  }
+
   // checking if the output device exists
 
   if (DbStreamInputs::inputDevice().isEmpty()) {
@@ -404,7 +447,8 @@ void StreamInputEffects::connect_filters() {
 void StreamInputEffects::disconnect_filters() {
   std::set<uint> link_id_list;
 
-  const auto selected_plugins_list = DbMain::bypass() ? QStringList() : DbStreamInputs::plugins();
+  const auto selected_plugins_list =
+      (DbMain::bypass() || !DbMain::enableInputPipeline()) ? QStringList() : DbStreamInputs::plugins();
 
   for (const auto& plugin : plugins | std::views::values) {
     if (plugin == nullptr) {
@@ -466,7 +510,7 @@ void StreamInputEffects::set_listen_to_mic(const bool& state) {
     list_proxies_listen_mic.clear();
   }
 
-  if (!state) {
+  if (!state || !DbMain::enableInputPipeline()) {
     if (microphone_monitor->connected_to_pw) {
       microphone_monitor->disconnect_from_pw();
     }

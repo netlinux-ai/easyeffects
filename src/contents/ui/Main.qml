@@ -130,6 +130,14 @@ Kirigami.ApplicationWindow {
     }
 
     function openMappedPage(index: int) {
+        if (index === 1 && !DbMain.enableInputPipeline) {
+            // Changing the visible page calls this function again
+
+            DbMain.visiblePage = 0;
+
+            return;
+        }
+
         const info = pagesMap[index];
 
         if (!info)
@@ -189,6 +197,11 @@ Kirigami.ApplicationWindow {
 
         function onVisiblePageChanged() {
             appWindow.openMappedPage(DbMain.visiblePage);
+        }
+
+        function onEnableInputPipelineChanged() {
+            if (!DbMain.enableInputPipeline && DbMain.visiblePage === 1)
+                DbMain.visiblePage = 0;
         }
     }
 
@@ -254,6 +267,7 @@ Kirigami.ApplicationWindow {
 
     Shortcut {
         sequences: ["Ctrl+Shift+I"]
+        enabled: DbMain.enableInputPipeline
         onActivated: {
             DbMain.processAllInputs = !DbMain.processAllInputs;
         }
@@ -390,7 +404,7 @@ Kirigami.ApplicationWindow {
                     checkable: true
                     checked: DbMain.visiblePage === 1 && DbStreamInputs.visiblePage === 1
                     display: segmentedButton.display
-                    visible: DbMain.visiblePage !== 2
+                    visible: DbMain.visiblePage !== 2 && DbMain.enableInputPipeline
                     Kirigami.MnemonicData.controlType: Kirigami.MnemonicData.ActionElement
                     onClicked: {
                         DbMain.visiblePage = 1;
@@ -422,7 +436,7 @@ Kirigami.ApplicationWindow {
                     checkable: true
                     checked: DbMain.visiblePage === 1 && DbStreamInputs.visiblePage === 0
                     display: segmentedButton.display
-                    visible: DbMain.visiblePage !== 2
+                    visible: DbMain.visiblePage !== 2 && DbMain.enableInputPipeline
                     Kirigami.MnemonicData.controlType: Kirigami.MnemonicData.ActionElement
                     onClicked: {
                         DbMain.visiblePage = 1;

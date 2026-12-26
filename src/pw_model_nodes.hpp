@@ -54,6 +54,12 @@ class Nodes : public QAbstractListModel {
   Q_PROPERTY(QSortFilterProxyModel* sourceDevices MEMBER proxy_source_devices CONSTANT)
 
  public:
+  /**
+   * Whether new input streams should be moved to our virtual source. It is the
+   * single place where the related settings are combined.
+   */
+  static auto should_process_inputs() -> bool;
+
   explicit Nodes(QObject* parent = nullptr);
 
   /**
@@ -428,6 +434,8 @@ class Nodes : public QAbstractListModel {
   void onInputBlocklistChanged();
 
   void onInputSourceBlocklistChanged();
+
+  void onEnableInputPipelineChanged();
 };
 
 }  // namespace pw::models

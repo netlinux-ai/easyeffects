@@ -498,8 +498,7 @@ Manager::Manager(QObject* parent)
               connectStreamOutput(node.id);
             }
           } else if (node.media_class == tags::pipewire::media_class::input_stream &&
-                     DbMain::processAllInputs() && !node.is_blocklisted &&
-                     !DbMain::inputSourceBlocklist().contains(DbStreamInputs::inputDevice())) {
+                     models::Nodes::should_process_inputs() && !node.is_blocklisted) {
             connectStreamInput(node.id);
           }
         }
@@ -547,6 +546,10 @@ void Manager::connectStreamOutput(const uint& id) const {
 }
 
 void Manager::connectStreamInput(const uint& id) const {
+  if (!DbMain::enableInputPipeline()) {
+    return;
+  }
+
   set_metadata_target_node(id, ee_source_node.id, ee_source_node.serial);
 }
 

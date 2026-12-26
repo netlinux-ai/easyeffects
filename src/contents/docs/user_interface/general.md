@@ -12,6 +12,9 @@ Apply effects to the output of all audio applications (except those into the [Ex
 **Excluded Output Sinks**<br>
 Do not automatically process output streams when one of these sinks is selected as the output device. This is useful for surround or passthrough sinks that Easy Effects cannot process. Easy Effects stays running and automatically resumes processing when a different output sink is selected.
 
+**Enable Input Processing**  
+When disabled, Easy Effects does not capture any input device and recording applications stay connected to the device they would normally use. The input effects and presets are kept, and are applied again when this option is enabled. The Easy Effects Source virtual device is still available because it is also used to share the desktop audio.
+
 **Process All Input Streams**  
 Apply effects to the input (microphone) of all audio applications (except those into the [Excluded Apps](blocklist.md)). This will automatically activate the [enable checkbutton](enableapp.md) that can be seen in the app list entries.
 

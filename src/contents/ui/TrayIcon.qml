@@ -72,7 +72,7 @@ SystemTrayIcon {
             instantiatorInputPresets.model = [];
             instantiatorOutputPresets.model = [];
 
-            instantiatorInputPresets.model = DbStreamInputs.mostUsedPresets;
+            instantiatorInputPresets.model = DbMain.enableInputPipeline ? DbStreamInputs.mostUsedPresets : [];
             instantiatorOutputPresets.model = DbStreamOutputs.mostUsedPresets;
 
             /**
@@ -156,6 +156,7 @@ SystemTrayIcon {
 
         MenuItem {
             text: i18n("Input Presets") // qmllint disable
+            visible: DbMain.enableInputPipeline
             icon.name: "user-bookmarks-symbolic"
             onTriggered: {
                 mainWindow.show();
@@ -167,6 +168,8 @@ SystemTrayIcon {
 
         MenuSeparator {
             id: sectionInputPresets
+
+            visible: DbMain.enableInputPipeline
         }
 
         MenuItem {
@@ -189,6 +192,7 @@ SystemTrayIcon {
 
             icon.name: "audio-input-microphone-symbolic"
             enabled: false
+            visible: DbMain.enableInputPipeline
         }
 
         MenuItem {

@@ -152,6 +152,10 @@ Nodes::Nodes(QObject* parent)
       Qt::QueuedConnection);
 
   connect(
+      DbMain::self(), &DbMain::enableInputPipelineChanged, this, [&] { onEnableInputPipelineChanged(); },
+      Qt::QueuedConnection);
+
+  connect(
       DbStreamInputs::self(), &DbStreamInputs::inputDeviceChanged, this, [&] { onInputSourceBlocklistChanged(); },
       Qt::QueuedConnection);
 }
@@ -733,14 +737,39 @@ void Nodes::onInputBlocklistChanged() {
     } else {
       update_field(n, Roles::IsBlocklisted, false);
 
-      if (DbMain::processAllInputs() && !DbMain::inputSourceBlocklist().contains(DbStreamInputs::inputDevice())) {
+      if (should_process_inputs()) {
         pw::Manager::self().connectStreamInput(list[n].id);
       }
     }
   }
 }
 
+auto Nodes::should_process_inputs() -> bool {
+  return DbMain::enableInputPipeline() && DbMain::processAllInputs() &&
+         !DbMain::inputSourceBlocklist().contains(DbStreamInputs::inputDevice());
+}
+
+void Nodes::onEnableInputPipelineChanged() {
+  for (const auto& node : list) {
+    if (node.media_class != tags::pipewire::media_class::input_stream || node.is_blocklisted) {
+      continue;
+    }
+
+    if (!DbMain::enableInputPipeline()) {
+      // Removing our target metadata lets the session manager link the stream
+      // to the device it would normally use.
+      pw::Manager::self().disconnectStream(node.id);
+    } else if (should_process_inputs()) {
+      pw::Manager::self().connectStreamInput(node.id);
+    }
+  }
+}
+
 void Nodes::onInputSourceBlocklistChanged() {
+  if (!DbMain::enableInputPipeline()) {
+    return;
+  }
+
   const auto skip_automatic_processing = DbMain::inputSourceBlocklist().contains(DbStreamInputs::inputDevice());
 
   for (const auto& node : list) {

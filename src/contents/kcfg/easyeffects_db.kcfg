@@ -195,6 +195,10 @@
             <label>Output Sinks Where Automatic Output Processing Is Disabled.</label>
             <default></default>
         </entry>
+        <entry name="enableInputPipeline" type="Bool">
+            <label>Enable the Input Effects Pipeline. When disabled no input device is captured and input streams are left untouched.</label>
+            <default>true</default>
+        </entry>
         <entry name="processAllInputs" type="Bool">
             <label>Automatically moves Audio Streams to Easy Effects Virtual Source.</label>
             <default>true</default>

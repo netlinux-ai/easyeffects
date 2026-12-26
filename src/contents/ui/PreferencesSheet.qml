@@ -204,9 +204,23 @@ KirigamiSettings.ConfigurationView {
                 }
 
                 EeSwitch {
+                    id: enableInputPipeline
+
+                    label: i18n("Enable input processing") // qmllint disable
+                    subtitle: i18n("When disabled, Easy Effects does not capture any input device and recording applications are left untouched.") // qmllint disable
+                    maximumLineCount: -1
+                    isChecked: DbMain.enableInputPipeline
+                    onCheckedChanged: {
+                        if (isChecked !== DbMain.enableInputPipeline)
+                            DbMain.enableInputPipeline = isChecked;
+                    }
+                }
+
+                EeSwitch {
                     id: processAllInputs
 
                     label: i18n("Process all input streams") // qmllint disable
+                    enabled: DbMain.enableInputPipeline
                     maximumLineCount: -1
                     isChecked: DbMain.processAllInputs
                     onCheckedChanged: {
@@ -217,6 +231,7 @@ KirigamiSettings.ConfigurationView {
 
                 FormCard.FormButtonDelegate {
                     text: i18n("Excluded input sources") // qmllint disable
+                    enabled: DbMain.enableInputPipeline
                     description: i18n("Do not automatically process streams when one of these sources is selected as the input device.") // qmllint disable
                     checkable: true
                     checked: preferencesSheet.showExcludedInputSources
@@ -226,6 +241,7 @@ KirigamiSettings.ConfigurationView {
 
                 Controls.ScrollView {
                     visible: preferencesSheet.showExcludedInputSources
+                    enabled: DbMain.enableInputPipeline
                     Layout.fillWidth: true
                     Layout.preferredHeight: visible ? Kirigami.Units.gridUnit * 12 : 0
                     clip: true
@@ -314,6 +330,7 @@ KirigamiSettings.ConfigurationView {
                     id: listenToMic
 
                     label: i18n("Enable/disable input monitoring") // qmllint disable
+                    enabled: DbMain.enableInputPipeline
                     maximumLineCount: -1
                     isChecked: DbStreamInputs.listenToMic
                     onCheckedChanged: {
@@ -326,6 +343,7 @@ KirigamiSettings.ConfigurationView {
                     id: listenToMicIncludesOutputEffects
 
                     label: i18n("Mic monitor plays to output effects pipeline") // qmllint disable
+                    enabled: DbMain.enableInputPipeline
                     maximumLineCount: -1
                     isChecked: DbStreamInputs.listenToMicIncludesOutputEffects
                     onCheckedChanged: {
@@ -424,6 +442,7 @@ KirigamiSettings.ConfigurationView {
                     id: inputInactivityTimerEnable
 
                     label: i18n("Enable the input inactivity timeout") // qmllint disable
+                    enabled: DbMain.enableInputPipeline
                     subtitle: i18n("When all input streams are inactive, the Easy Effects input pipeline remains loaded for an extra amount of time.") // qmllint disable
                     maximumLineCount: -1
                     isChecked: DbMain.inputInactivityTimerEnable
@@ -444,7 +463,7 @@ KirigamiSettings.ConfigurationView {
                     decimals: 0
                     stepSize: 1
                     unit: Units.s
-                    enabled: DbMain.inputInactivityTimerEnable
+                    enabled: DbMain.enableInputPipeline && DbMain.inputInactivityTimerEnable
                     onValueModified: v => {
                         DbMain.inputInactivityTimeout = v;
                     }
