@@ -730,9 +730,11 @@ def sidechain_players(t, name):
 def sidechain_while_playing(t, name):
     """Turning a sidechain on and off does not interrupt the sound."""
     with t.session() as s:
-        s.add_device("key")
         begin(s, {"p": [("compressor#0", {**SIDECHAINS["compressor"][0], "sidechain": {"type": "Feed-forward"}})]},
               load="p")
+        # Linked devices share a clock. PipeWire takes it from the oldest one, and loses a block of audio when it has
+        # to change it, even without Easy Effects. So this device has to be created after the speakers.
+        s.add_device("key")
         s.set_property("compressor#0", "sidechainInputDevice", "key")
 
         def change():
