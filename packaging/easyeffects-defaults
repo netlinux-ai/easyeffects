@@ -1,0 +1,4 @@
+# Defaults of this package. The settings of each user have priority over them.
+[EffectsPipelines]
+enableInputPipeline=false
+singleNodePipeline=true

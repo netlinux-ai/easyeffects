@@ -1,4 +1,35 @@
 #!/usr/bin/make -f
 
+# WebRTC audio processing 2 and RNNoise are not packaged by Ubuntu. They are
+# built by packaging/build-deps.sh and shipped in a private directory.
+
+export DH_VERBOSE = 0
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all optimize=-lto
+export PKG_CONFIG_PATH = $(CURDIR)/.dev/deps/lib/pkgconfig
+
+DEPS = $(CURDIR)/.dev/deps
+PRIVATE = /usr/lib/$(DEB_HOST_MULTIARCH)/easyeffects
+DEST = $(CURDIR)/debian/easyeffects
+
+include /usr/share/dpkg/architecture.mk
+
 %:
-	dh $@
+	dh $@ --buildsystem=cmake+ninja --builddirectory=build-dir-deb
+
+override_dh_auto_configure:
+	test -e $(DEPS)/lib/librnnoise.so || packaging/build-deps.sh
+	dh_auto_configure -- -Wno-dev -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_DEVEL=OFF -DBUILD_TESTING=ON \
+		-DCMAKE_CXX_SCAN_FOR_MODULES=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+		-DCMAKE_INSTALL_RPATH=$(PRIVATE) -DCMAKE_INSTALL_RPATH_USE_LINK_PATH=OFF
+
+execute_after_dh_auto_install:
+	install -d $(DEST)$(PRIVATE) $(DEST)/usr/share/doc/easyeffects
+	cp -P $(DEPS)/lib/librnnoise.so.* $(DEPS)/lib/libwebrtc-audio-processing-2.so.* $(DEST)$(PRIVATE)/
+	install -m644 $(DEPS)/licenses/rnnoise $(DEST)/usr/share/doc/easyeffects/copyright.rnnoise
+	install -m644 $(DEPS)/licenses/webrtc-audio-processing $(DEST)/usr/share/doc/easyeffects/copyright.webrtc
+	install -D -m644 packaging/easyeffects-defaults $(DEST)/etc/xdg/easyeffects/db/easyeffectsrc
+
+override_dh_makeshlibs:
+
+override_dh_shlibdeps:
+	dh_shlibdeps -l$(DEST)$(PRIVATE) -- --ignore-missing-info

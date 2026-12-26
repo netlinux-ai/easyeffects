@@ -1,46 +1,40 @@
 Source: easyeffects
 Section: sound
 Priority: optional
-Maintainer: Boyuan Yang <byang@debian.org>
-Build-Depends:
- appstream,
- debhelper-compat (= 13),
- gettext,
- itstool,
- libadwaita-1-dev,
- libbs2b-dev,
- libebur128-dev,
- libfftw3-dev,
- libfmt-dev,
- libglib2.0-dev,
- libgtk-4-dev,
- liblilv-dev,
- libpipewire-0.3-dev,
- libsoundtouch-dev,
- libsamplerate0-dev,
- libsigc++-3.0-dev,
- libsndfile-dev,
- libspeexdsp-dev,
- libtbb-dev,
- libzita-convolver-dev,
- lv2-dev,
- meson,
- nlohmann-json3-dev,
- pkg-config,
- ladspa-sdk,
-Standards-Version: 4.6.1
+Maintainer: Graham <graham@localhost>
+Build-Depends: debhelper-compat (= 13), cmake, ninja-build
+Standards-Version: 4.7.0
 Homepage: https://github.com/wwmm/easyeffects
 
 Package: easyeffects
 Architecture: any
 Depends:
- calf-plugins,
- lsp-plugins-lv2 | lsp-plugins,
+ qml6-module-org-kde-desktop,
+ qml6-module-org-kde-iconthemes,
+ qml6-module-org-kde-kirigami,
+ qml6-module-org-kde-kirigamiaddons-components,
+ qml6-module-org-kde-kirigamiaddons-delegates,
+ qml6-module-org-kde-kirigamiaddons-formcard,
+ qml6-module-org-kde-kirigamiaddons-settings,
+ qml6-module-qt-labs-platform,
+ qml6-module-qtcore,
+ qml6-module-qtgraphs,
+ qml6-module-qtqml,
+ qml6-module-qtquick,
+ qml6-module-qtquick-controls,
+ qml6-module-qtquick-dialogs,
+ qml6-module-qtquick-layouts,
+ pipewire (>= 1.0.6),
+ wireplumber,
  ${misc:Depends},
  ${shlibs:Depends},
 Recommends:
+ lsp-plugins-lv2 (>= 1.2.10) | lsp-plugins (>= 1.2.10) | calf-plugins,
  mda-lv2,
  zam-plugins,
- libdeep_filter_ladspa,
-Description: Simple audio effects
- Many sound effects for PipeWire input and output.
+Description: Audio effects for PipeWire applications
+ Equalizer, compressor, limiter and many other effects for PipeWire output and
+ input.
+ .
+ This is a local build. By default the output effects run inside a single
+ PipeWire node and input processing is disabled.
