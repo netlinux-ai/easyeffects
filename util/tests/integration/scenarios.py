@@ -828,17 +828,18 @@ def echo_canceller(t, name):
         s.stop()
 
 
-@test(cases=("nan", "infinite", "huge"))
+@test(cases=("1", "2", "3", "4"))
 def bad_samples(t, name):
     """Broken samples sent by an application do not ruin the sound that comes after them."""
-    value = {"nan": np.nan, "infinite": np.inf, "huge": 1e30}[name.split(".")[1]]
-    effects = [e for e in EFFECTS if e not in ("convolver", "deepfilternet", "harmonizer")]
+    # Each case checks some of the effects. So they can run at the same time.
+    effects = [e for e in EFFECTS if e not in ("convolver", "deepfilternet", "harmonizer")][int(name[-1]) - 1::4]
     failed = []
     with t.session() as s:
         begin(s, {e: [(f"{e}#0", EFFECTS[e])] for e in effects})
         good = audio.stereo(audio.tone(440, 1.2, -20))
         bad = good[:audio.RATE // 4].copy()
-        bad[2000:2100] = value
+        for i, value in enumerate((np.nan, np.inf, -np.inf, 1e30)):
+            bad[2000 + 2000 * i:2100 + 2000 * i] = value
         for e in effects:
             s.load_preset(e)
             s.play(bad, wait=True)
@@ -1179,6 +1180,29 @@ def pages(t, name):
         names = ui.names()
         for text in ("Equalizer", "Compressor"):
             check(any(text in n for n in names), f"{text} is not shown in the output page")
+        s.stop()
+
+
+TITLES = {"deepfilternet": "Deep Noise Remover", "reverb": "Reverberation", "rnnoise": "Noise Reduction",
+          "speex": "Speech Processor", "midside_equalizer": "Mid-Side Equalizer"}
+
+
+@test(modes=("single",), gui=True, cases=("1", "2", "3", "4"))
+def effect_pages(t, name):
+    """The controls of every effect are shown without errors while it is playing."""
+    effects = [*EFFECTS, "echo_canceller", "level_meter"][int(name[-1]) - 1::4]
+    title = lambda e: TITLES.get(e, e.replace("_", " ").title())
+    with t.session() as s:
+        begin(s, {e: [(f"{e}#0", EFFECTS.get(e, {}))] for e in effects})
+        ui = Interface(s)
+        ui.click("Effects")
+        s.play(np.tile(audio.rich(5), (24, 1)))
+        for e in effects:
+            s.load_preset(e)
+            names = wait_for(f"the page of {e}", lambda: [x for x in [ui.names()] if title(e) in x], 8)[0]
+            if e not in ("deepfilternet", "harmonizer"):  # they are not installed
+                check(len(names) > 25, f"the page of {e} is almost empty: {names}")
+            s.check_log()
         s.stop()
 
 

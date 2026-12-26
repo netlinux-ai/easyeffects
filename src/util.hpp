@@ -277,6 +277,34 @@ void copy_bulk(std::vector<T>& input, std::span<T>& output) {
   input.resize(input.size() - output.size());
 }
 
+/**
+ * Samples that are not a number, or that are too big to be sound, stay forever
+ * in the filters of many effects. After that they only produce silence or
+ * noise. So they are replaced by silence before reaching an effect. The limit
+ * is 100 dB above the full scale.
+ */
+inline void silence_broken_samples(std::span<float> data) {
+  constexpr auto limit = 100000.0F;
+
+  // Any comparison with NaN is false
+
+  bool broken = false;
+
+  for (const auto& v : data) {
+    broken |= !(std::abs(v) <= limit);
+  }
+
+  if (!broken) {
+    return;
+  }
+
+  for (auto& v : data) {
+    if (!(std::abs(v) <= limit)) {
+      v = 0.0F;
+    }
+  }
+}
+
 template <typename T>
 void copy_bulk_remove_half(std::vector<T>& input, std::vector<T>& output) {
   std::copy_n(input.begin(), output.size(), output.begin());

@@ -119,6 +119,8 @@ void on_process(void* userdata, spa_io_position* position) {
   if (in_left != nullptr) {
     left_in = std::span(in_left, n_samples);
 
+    util::silence_broken_samples(left_in);
+
     if (DbMain::copyFilterInputBuffers()) {
       std::ranges::copy(left_in, d->pb->copy_left_in.begin());
     }
@@ -137,6 +139,8 @@ void on_process(void* userdata, spa_io_position* position) {
 
   if (in_right != nullptr) {
     right_in = std::span(in_right, n_samples);
+
+    util::silence_broken_samples(right_in);
 
     if (DbMain::copyFilterInputBuffers()) {
       std::ranges::copy(right_in, d->pb->copy_right_in.begin());
@@ -221,6 +225,9 @@ void on_process(void* userdata, spa_io_position* position) {
     } else {
       std::span l(probe_left, n_samples);
       std::span r(probe_right, n_samples);
+
+      util::silence_broken_samples(l);
+      util::silence_broken_samples(r);
 
       if (DbMain::copyFilterInputBuffers()) {
         auto copy_left_in = std::span(d->pb->copy_left_in);

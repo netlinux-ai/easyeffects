@@ -435,6 +435,8 @@ void SingleNode::on_process(void* userdata, spa_io_position* position) {
 
     if (data != nullptr) {
       std::copy_n(data, n_samples, buffer.begin());
+
+      util::silence_broken_samples(buffer);
     } else {
       std::ranges::fill(buffer, 0.0F);
     }
@@ -472,6 +474,9 @@ void SingleNode::on_process(void* userdata, spa_io_position* position) {
     } else {
       step->process(left_in, right_in, left_out, right_out);
     }
+
+    util::silence_broken_samples(left_out);
+    util::silence_broken_samples(right_out);
 
     // The output of this step is the input of the next one
 
