@@ -828,6 +828,66 @@ def echo_canceller(t, name):
         s.stop()
 
 
+@test(cases=("nan", "infinite", "huge"))
+def bad_samples(t, name):
+    """Broken samples sent by an application do not ruin the sound that comes after them."""
+    value = {"nan": np.nan, "infinite": np.inf, "huge": 1e30}[name.split(".")[1]]
+    effects = [e for e in EFFECTS if e not in ("convolver", "deepfilternet", "harmonizer")]
+    failed = []
+    with t.session() as s:
+        begin(s, {e: [(f"{e}#0", EFFECTS[e])] for e in effects})
+        good = audio.stereo(audio.tone(440, 1.2, -20))
+        bad = good[:audio.RATE // 4].copy()
+        bad[2000:2100] = value
+        for e in effects:
+            s.load_preset(e)
+            s.play(bad, wait=True)
+            level = audio.rms_db(audio.trim(np.nan_to_num(s.capture(audio.padded(good, 0.4, 0.2)), posinf=0, neginf=0)))
+            if not -60 < level < 0:
+                failed.append(f"{e} ({level:.0f} dB)")
+        s.stop()
+    check(not failed, f"no good sound after the broken samples: {', '.join(failed)}")
+
+
+@test()
+def memory(t, name):
+    """Memory does not grow while effects are created and removed. Use --minutes for a long run."""
+    if "asan" in subprocess.run(["ldd", t.binary], capture_output=True, text=True).stdout:
+        raise Skip("the memory checker keeps the memory that is released")
+    rng = random.Random(t.seed)
+    available = [e for e in EFFECTS if e not in ("convolver", "deepfilternet", "harmonizer")]
+    presets = {f"m{n}": [(f"{e}#0", EFFECTS[e]) for e in available[n::6]] for n in range(6)}
+    with t.session() as s:
+        begin(s, presets)
+        sound = s.root / "long.wav"
+        audio.write(sound, audio.rich(20))
+
+        def used():
+            text = Path(f"/proc/{s.app.pid}/status").read_text()
+            return int(re.search(r"RssAnon:\s+(\d+)", text)[1]) / 1024
+
+        def work(seconds):
+            end, loads, player = time.monotonic() + seconds, 0, None
+            while time.monotonic() < end:
+                if player is None or player.poll() is not None:
+                    player = s.spawn(["pw-play", "--target", SINK, str(sound)], "test_player")
+                s.command("-l", f"m{loads % 6}")
+                time.sleep(rng.uniform(0.1, 0.4))
+                s.check_alive()
+                loads += 1
+            player.terminate()
+            return loads
+
+        work(12)  # plugins and caches are loaded only once
+        before = used()
+        loads = work(60 * t.minutes)
+        time.sleep(1)
+        growth = used() - before
+        t.note(f"{before:.0f} MB, {growth:+.1f} MB after {loads} presets")
+        check(growth < 10 + 0.05 * loads, f"the memory grew {growth:.0f} MB in {loads} presets")
+        s.stop()
+
+
 # Presets and commands
 
 

@@ -22,9 +22,9 @@ TOOLS = ("pipewire", "wireplumber", "dbus-daemon", "pw-cli", "pw-dump", "pw-meta
 class Context:
     """What a test receives."""
 
-    def __init__(self, binary, workdir, artifacts, mode, gui, seed):
+    def __init__(self, binary, workdir, artifacts, mode, gui, seed, minutes):
         self.binary, self.workdir, self.artifacts = binary, workdir, Path(artifacts)
-        self.mode, self.gui, self.seed = mode, gui, seed
+        self.mode, self.gui, self.seed, self.minutes = mode, gui, seed, minutes
         self.notes = []
 
     def session(self, mode=None):
@@ -57,7 +57,7 @@ def attempt(name, function, mode, options):
     artifacts = Path(options["artifacts"]) / f"{name}.{mode}"
     shutil.rmtree(artifacts, ignore_errors=True)
     context = Context(options["binary"], options["workdir"], artifacts, mode, scenarios.TESTS[function].gui,
-                      options["seed"])
+                      options["seed"], options["minutes"])
     start, detail = time.monotonic(), ""
     try:
         scenarios.TESTS[function].run(context, name)
@@ -103,6 +103,7 @@ def main():
     p.add_argument("--artifacts", default="test-results", help="logs and recordings (default: %(default)s)")
     p.add_argument("--workdir", default=tempfile.gettempdir(), help="for temporary files; must be a short path")
     p.add_argument("--seed", type=int, default=1, help="for the tests with random actions")
+    p.add_argument("--minutes", type=float, default=0.5, help="duration of the memory test (default: %(default)s)")
     p.add_argument("--retries", type=int, default=0,
                    help="repeat a failed test. For slow builds, where the machine can lose audio blocks")
     p.add_argument("--keep", action="store_true", help="also keep the artifacts of the tests that pass")
@@ -139,7 +140,7 @@ def main():
     artifacts.mkdir(parents=True, exist_ok=True)
     Path(a.workdir).mkdir(parents=True, exist_ok=True)
     options = {"binary": os.path.abspath(binary), "workdir": os.path.abspath(a.workdir), "artifacts": str(artifacts),
-               "seed": a.seed, "keep": a.keep, "retries": a.retries}
+               "seed": a.seed, "minutes": a.minutes, "keep": a.keep, "retries": a.retries}
 
     results, start = [], time.monotonic()
     with ProcessPoolExecutor(a.jobs) as pool:
