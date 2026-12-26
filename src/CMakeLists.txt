@@ -268,6 +268,10 @@ target_include_directories(easyeffects SYSTEM PRIVATE
     ${LIBZITACONVOLVER_INCLUDE_DIRS}
 )
 
+if(LIBFFTW3_THREADS AND LIBFFTW3F_THREADS)
+  target_compile_definitions(${PROJECT_NAME} PRIVATE HAS_FFTW_THREADS)
+endif()
+
 target_link_libraries(easyeffects PRIVATE
     KF6::ColorScheme
     KF6::ConfigCore
@@ -294,6 +298,8 @@ target_link_libraries(easyeffects PRIVATE
     PkgConfig::LIBEBUR128
     PkgConfig::LIBFFTW3
     PkgConfig::LIBFFTW3f
+    $<$<BOOL:${LIBFFTW3_THREADS}>:${LIBFFTW3_THREADS}>
+    $<$<BOOL:${LIBFFTW3F_THREADS}>:${LIBFFTW3F_THREADS}>
     PkgConfig::LIBSPEEXDSP
     PkgConfig::LIBNLOHMANNJSON
     PkgConfig::LIBGSL

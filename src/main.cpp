@@ -17,6 +17,7 @@
  * along with Easy Effects. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <fftw3.h>
 #include <kicontheme.h>
 #include <klocalizedqmlcontext.h>
 #include <qcontainerfwd.h>
@@ -149,7 +150,7 @@ struct CoreServices {
       /**
        * const auto session = qEnvironmentVariable("XDG_SESSION_DESKTOP");
        * const auto desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP");
-       * 
+       *
        * We used session and desktop constants to enable global shortcuts
        * on KDE only when xdgGlobalShortcutsBound = false, but in recent
        * versions it seems the binding should always be made as on other
@@ -391,6 +392,19 @@ static int runSecondaryInstance(const QLockFile& lockFile,
 }
 
 int main(int argc, char* argv[]) {
+#ifdef HAS_FFTW_THREADS
+
+  /**
+   * Some LV2 plugins, like the one used by Autotune, share the FFTW library
+   * with us. Its planner is not thread safe by default, and the plugins do not
+   * know about our mutex.
+   */
+
+  fftw_make_planner_thread_safe();
+  fftwf_make_planner_thread_safe();
+
+#endif
+
   QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
   QLoggingCategory::setFilterRules("easyeffects.debug=false");
 

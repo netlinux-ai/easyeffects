@@ -84,6 +84,15 @@ pkg_check_modules(LIBLILV lilv-0>=0.24 IMPORTED_TARGET REQUIRED)
 pkg_check_modules(LIBEBUR128 libebur128>=1.2.6 IMPORTED_TARGET REQUIRED)
 pkg_check_modules(LIBFFTW3 fftw3 IMPORTED_TARGET REQUIRED)
 pkg_check_modules(LIBFFTW3f fftw3f IMPORTED_TARGET REQUIRED)
+
+# They are part of FFTW, but they do not have pkg-config files
+
+find_library(LIBFFTW3_THREADS fftw3_threads)
+find_library(LIBFFTW3F_THREADS fftw3f_threads)
+
+if(NOT LIBFFTW3_THREADS OR NOT LIBFFTW3F_THREADS)
+  message(WARNING "FFTW was built without threads. Easy Effects may crash when effects are added or removed")
+endif()
 pkg_check_modules(LIBSPEEXDSP speexdsp IMPORTED_TARGET REQUIRED)
 pkg_check_modules(LIBNLOHMANNJSON nlohmann_json IMPORTED_TARGET REQUIRED)
 pkg_check_modules(LIBMYSOFA libmysofa IMPORTED_TARGET REQUIRED)
