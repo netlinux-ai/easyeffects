@@ -81,6 +81,17 @@ def start_and_quit(t, name):
 
 
 @test()
+def start_repeatedly(t, name):
+    """Starts and quits many times. Finds races between threads at startup."""
+    with t.session() as s:
+        begin(s)
+        s.stop()
+        for _ in range(9):
+            s.start()
+            s.stop()
+
+
+@test()
 def second_instance(t, name):
     """A second launch talks to the first one instead of starting again."""
     with t.session() as s:
@@ -379,13 +390,14 @@ def remove_in_use(t, name):
     effect = name.split(".")[1]
     with t.session() as s:
         begin(s, {"with": [(f"{effect}#0", {})], "without": [("maximizer#0", {"threshold": -12.0})]}, load="without")
-        player = s.play(np.tile(audio.rich(3), (7, 1)))
+        player = s.play(np.tile(audio.rich(3), (12, 1)))
         time.sleep(1)
-        for _ in range(8):
+        rng = random.Random(t.seed)
+        for _ in range(16):
             s.command("-l", "with")
-            time.sleep(1.0)
+            time.sleep(rng.uniform(0.1, 1.2))
             s.command("-l", "without")
-            time.sleep(0.5)
+            time.sleep(rng.uniform(0.02, 0.5))
             s.check_alive()
         player.terminate()
         s.stop()

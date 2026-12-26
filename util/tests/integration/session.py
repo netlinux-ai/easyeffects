@@ -166,8 +166,11 @@ class Session:
         return p
 
     def run(self, *command, check=True, timeout=15):
-        r = subprocess.run(command, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                           timeout=timeout)
+        try:
+            r = subprocess.run(command, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                               timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise Failure(f"no answer in {timeout} s to: {' '.join(map(str, command))}") from None
         if check and r.returncode != 0:
             raise Failure(f"{' '.join(command)} returned {r.returncode}: {r.stderr.strip()[-300:]}")
         return r

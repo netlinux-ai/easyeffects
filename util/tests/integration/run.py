@@ -39,6 +39,18 @@ class Context:
 
 
 def execute(name, function, mode, options):
+    """Run a test. The report always tells when it needed more than one attempt."""
+    first = attempt(name, function, mode, options)
+    result = first
+    for n in range(options["retries"]):
+        if result["status"] not in ("fail", "error"):
+            break
+        result = attempt(name, function, mode, options)
+        result["notes"].insert(0, f"ATTEMPT {n + 2}, the first one failed: {first['detail'].splitlines()[0]}")
+    return result
+
+
+def attempt(name, function, mode, options):
     import scenarios
     from session import Failure, Skip
 
@@ -56,6 +68,11 @@ def execute(name, function, mode, options):
         status, detail = "fail", str(e)
     except Exception:
         status, detail = "error", traceback.format_exc()
+    if status in ("fail", "error"):
+        # What the memory checker found explains more than the check that failed
+        for report in sorted(artifacts.rglob("asan*")):
+            text = report.read_text(errors="replace").splitlines()
+            detail += "\n" + "\n".join([x for x in text if "ERROR: " in x or "/src/" in x][:6])
     if status == "pass" and not options["keep"]:
         shutil.rmtree(artifacts, ignore_errors=True)
     return {"test": name, "mode": mode, "status": status, "seconds": round(time.monotonic() - start, 1),
@@ -86,6 +103,8 @@ def main():
     p.add_argument("--artifacts", default="test-results", help="logs and recordings (default: %(default)s)")
     p.add_argument("--workdir", default=tempfile.gettempdir(), help="for temporary files; must be a short path")
     p.add_argument("--seed", type=int, default=1, help="for the tests with random actions")
+    p.add_argument("--retries", type=int, default=0,
+                   help="repeat a failed test. For slow builds, where the machine can lose audio blocks")
     p.add_argument("--keep", action="store_true", help="also keep the artifacts of the tests that pass")
     p.add_argument("--list", action="store_true")
     a = p.parse_args()
@@ -120,7 +139,7 @@ def main():
     artifacts.mkdir(parents=True, exist_ok=True)
     Path(a.workdir).mkdir(parents=True, exist_ok=True)
     options = {"binary": os.path.abspath(binary), "workdir": os.path.abspath(a.workdir), "artifacts": str(artifacts),
-               "seed": a.seed, "keep": a.keep}
+               "seed": a.seed, "keep": a.keep, "retries": a.retries}
 
     results, start = [], time.monotonic()
     with ProcessPoolExecutor(a.jobs) as pool:
