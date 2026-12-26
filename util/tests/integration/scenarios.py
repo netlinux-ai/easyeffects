@@ -850,7 +850,7 @@ def autoload(t, name):
         s.write_autoload("speakers", "for speakers")
         s.write_autoload("headphones", "for headphones")
         s.write_settings(StreamOutputs={"useDefaultOutputDevice": True}, EffectsPipelines=NO_INPUT,
-                         Presets={"outputAutoloadingUsesFallback": True, "outputAutoloadingFallbackPreset": "fallback"})
+                         Window={"outputAutoloadingUsesFallback": True, "outputAutoloadingFallbackPreset": "fallback"})
         s.start()
         for device, expected in (("headphones", "for headphones"), ("speakers", "for speakers"),
                                  ("other", "fallback"), ("speakers", "for speakers")):
