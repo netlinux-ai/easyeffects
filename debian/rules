@@ -5,9 +5,9 @@
 
 export DH_VERBOSE = 0
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all optimize=-lto
-export PKG_CONFIG_PATH = $(CURDIR)/.dev/deps/lib/pkgconfig
 
-DEPS = $(CURDIR)/.dev/deps
+DEPS = $(if $(EE_DEPS),$(EE_DEPS),$(CURDIR)/.dev/deps)
+export PKG_CONFIG_PATH = $(DEPS)/lib/pkgconfig
 PRIVATE = /usr/lib/$(DEB_HOST_MULTIARCH)/easyeffects
 DEST = $(CURDIR)/debian/easyeffects
 
@@ -33,3 +33,7 @@ override_dh_makeshlibs:
 
 override_dh_shlibdeps:
 	dh_shlibdeps -l$(DEST)$(PRIVATE) -- --ignore-missing-info
+
+# The NetLinux repository (reprepro) only reads xz-compressed packages.
+override_dh_builddeb:
+	dh_builddeb -- -Zxz

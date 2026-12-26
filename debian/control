@@ -1,7 +1,7 @@
 Source: easyeffects
 Section: sound
 Priority: optional
-Maintainer: Graham <graham@localhost>
+Maintainer: Graham <graham@netlinux.co.uk>
 Build-Depends: debhelper-compat (= 13), cmake, ninja-build
 Standards-Version: 4.7.0
 Homepage: https://github.com/wwmm/easyeffects
@@ -36,5 +36,5 @@ Description: Audio effects for PipeWire applications
  Equalizer, compressor, limiter and many other effects for PipeWire output and
  input.
  .
- This is a local build. By default the output effects run inside a single
+ This is the NetLinux build. By default the output effects run inside a single
  PipeWire node and input processing is disabled.
