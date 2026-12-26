@@ -30,6 +30,7 @@
 #include <spa/utils/hook.h>
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <utility>
 #include <vector>
 #include "pw_model_nodes.hpp"
@@ -62,9 +63,9 @@ class LinkManager : public QObject {
 
   static void destroy_links(const std::vector<pw_proxy*>& list);
 
-  [[nodiscard]] auto get_links() const -> const std::vector<LinkInfo>&;
+  [[nodiscard]] auto get_links() const -> std::vector<LinkInfo>;
 
-  [[nodiscard]] auto get_ports() const -> const std::vector<PortInfo>&;
+  [[nodiscard]] auto get_ports() const -> std::vector<PortInfo>;
 
   [[nodiscard]] auto count_node_ports(const uint& node_id) const -> uint;
 
@@ -100,6 +101,13 @@ class LinkManager : public QObject {
   std::vector<LinkInfo>& list_links;
 
   std::vector<PortInfo> list_ports;
+
+  /**
+   * PipeWire's thread changes the lists while other threads read them. So the
+   * lists are only accessed with this mutex locked, and we give copies of them.
+   */
+
+  mutable std::mutex lists_mutex;
 
   const struct pw_proxy_events link_proxy_events = {
       .version = 0,

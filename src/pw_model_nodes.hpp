@@ -38,6 +38,7 @@
 #include <array>
 #include <cstdint>
 #include <iterator>
+#include <mutex>
 #include <utility>
 #include "pw_objects.hpp"
 
@@ -383,6 +384,8 @@ class Nodes : public QAbstractListModel {
 
   template <typename T>
   void update_field(const int& row, const Roles& role, const T& value) {
+    std::scoped_lock<std::recursive_mutex> lock(list_mutex);
+
     update_list_field(this->list, row, role, value);
 
     QMetaObject::invokeMethod(
@@ -399,6 +402,15 @@ class Nodes : public QAbstractListModel {
 
  private:
   QList<NodeInfo> list, qml_list;
+
+  /**
+   * 'list' is changed by PipeWire's thread and read by the others. So it is only
+   * accessed with this mutex locked. Do not call the methods of pw::Manager
+   * that lock PipeWire's loop while holding it. Loop over get_list() instead.
+   * 'qml_list' is only used in the main thread.
+   */
+
+  std::recursive_mutex list_mutex;
 
   QSortFilterProxyModel* proxy_input_streams = nullptr;
   QSortFilterProxyModel* proxy_output_streams = nullptr;
@@ -426,6 +438,8 @@ class Nodes : public QAbstractListModel {
                                                const auto& media_name,
                                                const auto& app_id,
                                                const auto& process_binary) -> bool;
+
+  void set_blocklisted(const uint& serial, const bool& state);
 
   void onOutputBlocklistChanged();
 

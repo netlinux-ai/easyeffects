@@ -159,7 +159,7 @@ class Manager : public QObject {
 
   [[nodiscard]] auto wait_full() const -> int;
 
-  [[nodiscard]] auto get_links() const -> const std::vector<LinkInfo>&;
+  [[nodiscard]] auto get_links() const -> std::vector<LinkInfo>;
 
   [[nodiscard]] auto bestHardwareOutputDeviceName() -> QString;
   [[nodiscard]] auto bestHardwareInputDeviceName() -> QString;

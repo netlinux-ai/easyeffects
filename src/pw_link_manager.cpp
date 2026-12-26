@@ -130,7 +130,11 @@ auto LinkManager::register_link(pw_registry* registry, uint32_t id, const char* 
   link_info.id = id;
   link_info.serial = serial;
 
-  list_links.push_back(link_info);
+  {
+    std::scoped_lock<std::mutex> lock(lists_mutex);
+
+    list_links.push_back(link_info);
+  }
 
   try {
     const auto input_node = model_nodes.get_node_by_id(link_info.input_node_id);
@@ -173,7 +177,11 @@ auto LinkManager::register_port(pw_registry* registry, uint32_t id, const char* 
   // std::cout << port_info.name << "\t" << port_info.audio_channel << "\t" << port_info.direction << "\t"
   //           << port_info.format_dsp << "\t" << port_info.port_id << "\t" << port_info.node_id << std::endl;
 
-  list_ports.push_back(port_info);
+  {
+    std::scoped_lock<std::mutex> lock(lists_mutex);
+
+    list_ports.push_back(port_info);
+  }
 
   return true;
 }
@@ -184,18 +192,28 @@ void LinkManager::on_link_info(void* object, const struct pw_link_info* info) {
 
   pw::LinkInfo link_copy;
 
-  for (auto& l : ld->lm->list_links) {
-    if (l.serial == ld->serial) {
-      l.state = info->state;
+  bool found = false;
 
-      link_copy = l;
+  {
+    std::scoped_lock<std::mutex> lock(lm->lists_mutex);
 
-      Q_EMIT lm->linkChanged(link_copy);
+    for (auto& l : lm->list_links) {
+      if (l.serial == ld->serial) {
+        l.state = info->state;
 
-      // util::warning(pw_link_state_as_string(l.state));
+        link_copy = l;
 
-      break;
+        found = true;
+
+        // util::warning(pw_link_state_as_string(l.state));
+
+        break;
+      }
     }
+  }
+
+  if (found) {
+    Q_EMIT lm->linkChanged(link_copy);
   }
 
   // const struct spa_dict_item* item = nullptr;
@@ -220,9 +238,11 @@ void LinkManager::on_destroy_link_proxy(void* data) {
 
   spa_hook_remove(&ld->proxy_listener);
 
-  auto it = std::ranges::remove_if(ld->lm->list_links, [=](const auto& n) { return n.serial == ld->serial; });
+  {
+    std::scoped_lock<std::mutex> lock(ld->lm->lists_mutex);
 
-  ld->lm->list_links.erase(it.begin(), it.end());
+    std::erase_if(ld->lm->list_links, [=](const auto& n) { return n.serial == ld->serial; });
+  }
 
   Q_EMIT ld->lm->linkRemoved();
 }
@@ -232,16 +252,20 @@ void LinkManager::on_destroy_port_proxy(void* data) {
 
   spa_hook_remove(&pd->proxy_listener);
 
-  auto it = std::ranges::remove_if(pd->lm->list_ports, [=](const auto& n) { return n.serial == pd->serial; });
+  std::scoped_lock<std::mutex> lock(pd->lm->lists_mutex);
 
-  pd->lm->list_ports.erase(it.begin(), it.end());
+  std::erase_if(pd->lm->list_ports, [=](const auto& n) { return n.serial == pd->serial; });
 }
 
-auto LinkManager::get_links() const -> const std::vector<LinkInfo>& {
+auto LinkManager::get_links() const -> std::vector<LinkInfo> {
+  std::scoped_lock<std::mutex> lock(lists_mutex);
+
   return list_links;
 }
 
-auto LinkManager::get_ports() const -> const std::vector<PortInfo>& {
+auto LinkManager::get_ports() const -> std::vector<PortInfo> {
+  std::scoped_lock<std::mutex> lock(lists_mutex);
+
   return list_ports;
 }
 
@@ -311,11 +335,15 @@ void LinkManager::destroy_links(const std::vector<pw_proxy*>& list) {
 }
 
 auto LinkManager::count_node_ports(const uint& node_id) const -> uint {
+  std::scoped_lock<std::mutex> lock(lists_mutex);
+
   return std::count_if(list_ports.begin(), list_ports.end(),
                        [node_id](const auto& port) { return port.node_id == node_id; });
 }
 
 auto LinkManager::get_node_ports(const uint& node_id, const QString& direction) const -> std::vector<PortInfo> {
+  std::scoped_lock<std::mutex> lock(lists_mutex);
+
   std::vector<PortInfo> result;
   for (const auto& port : list_ports) {
     if (port.node_id == node_id && (direction.isEmpty() || port.direction == direction)) {

@@ -724,8 +724,8 @@ void Manager::destroy_links(const std::vector<pw_proxy*>& list) const {
   }
 }
 
-auto Manager::get_links() const -> const std::vector<LinkInfo>& {
-  return list_links;
+auto Manager::get_links() const -> std::vector<LinkInfo> {
+  return link_manager.get_links();
 }
 
 auto Manager::bestHardwareOutputDeviceName() -> QString {
