@@ -27,7 +27,8 @@ Or without ctest, which is more convenient during development:
 They are not enabled by default because they take minutes and need more
 programs: `python3-numpy`, `pipewire`, `wireplumber` 0.5 or newer, and
 `dbus-daemon`. The interface tests also need `Xvfb`, `xdotool`, `python3-gi` and
-the Atspi introspection data. Tests whose requirements or effect plugins are not
+the Atspi introspection data. With `bubblewrap` the tests do not share the lock
+that LSP plugins use in all the programs of the user, which can stop them. Tests whose requirements or effect plugins are not
 installed are reported as skipped.
 
 ### How they work

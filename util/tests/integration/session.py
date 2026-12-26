@@ -4,6 +4,7 @@ Every Session has its own PipeWire, WirePlumber, D-Bus bus, home folders and
 virtual sound devices. Nothing is shared with the desktop where the tests run.
 """
 
+import functools
 import json
 import os
 import re
@@ -64,6 +65,18 @@ def wait_for(what, condition, timeout=10.0, interval=0.1):
         if time.monotonic() > end:
             raise Failure(f"timeout after {timeout:g} s waiting for {what}")
         time.sleep(interval)
+
+
+@functools.cache
+def private_memory():
+    """LSP plugins share memory, with a lock, among all the programs of the user. Without this a session can stop
+    another one, or an application that the user is running."""
+    command = ["bwrap", "--dev-bind", "/", "/", "--tmpfs", "/dev/shm", "--die-with-parent", "--"]
+    try:
+        works = subprocess.run([*command, "true"], capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        works = False
+    return command if works else []
 
 
 class Session:
@@ -256,7 +269,7 @@ class Session:
         audio.write(folder / f"{name}.irs", samples, rate)
 
     def start(self, wait=True):
-        self.app = self.spawn([self.binary, "--debug"], "easyeffects")
+        self.app = self.spawn([*private_memory(), self.binary, "--debug"], "easyeffects")
         if wait:
             wait_for("the Easy Effects sink", self.ready, 30)
         return self.app
@@ -265,8 +278,15 @@ class Session:
         self.check_alive()
         return (self.root / "run/EasyEffectsServer").exists() and len(self.graph().ports(SINK)) >= 4
 
+    def app_pid(self):
+        """The process of Easy Effects, that may be a child of the one that we started."""
+        children = Path(f"/proc/{self.app.pid}/task/{self.app.pid}/children").read_text().split()
+        return int(children[0]) if private_memory() and children else self.app.pid
+
     def check_alive(self):
         code = self.app.poll()
+        if code is not None and private_memory() and code > 128:
+            code = 128 - code  # how it tells that a signal ended the program
         if code is not None:
             name = signal.Signals(-code).name if code < 0 else code
             raise Failure(f"Easy Effects ended unexpectedly ({name}): {self.log_tail()}")
