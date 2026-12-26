@@ -211,14 +211,16 @@ def main():
     what = b.add_mutually_exclusive_group(required=True)
     what.add_argument("--deb", help="the Easy Effects package to test")
     what.add_argument("--source", help="folder with the git repository. Its last commit is built in Arch Linux")
-    i = sub.add_parser("integration", help="run the integration tests inside the machine made with --source")
-    i.add_argument("arguments", nargs=argparse.REMAINDER, help="for integration/run.py")
+    sub.add_parser("integration", help="run the integration tests inside the machine made with --source. "
+                   "The other arguments are for integration/run.py")
     r = sub.add_parser("test", help="run the tests")
     r.add_argument("patterns", nargs="*")
     r.add_argument("--mode", choices=("nodes", "single", "both"), default="both")
     r.add_argument("-j", "--jobs", type=int, default=2, help="machines at once, 2 GB of memory each")
     r.add_argument("--keep", action="store_true")
-    a = p.parse_args()
+    a, others = p.parse_known_args()
+    if others and a.action != "integration":
+        p.error(f"unknown arguments: {' '.join(others)}")
 
     folder = Path(a.folder).resolve()
     image, key = folder / "easyeffects.qcow2", folder / "key"
@@ -235,7 +237,7 @@ def main():
     if a.action == "integration":
         with Machine(image, folder / "integration", key, processors=6, memory=6144) as m:
             r = m.ssh("source/util/tests/integration/run.py --binary /usr/bin/easyeffects --workdir ~/w --artifacts ~/r "
-                      + " ".join(f"'{x}'" for x in a.arguments) + " 2>&1", ok=False, timeout=3000)
+                      + " ".join(f"'{x}'" for x in others) + " 2>&1", ok=False, timeout=3000)
             m.ssh("tar -czf r.tar.gz r", ok=False)
             m.fetch("r.tar.gz", folder / "integration/results.tar.gz")
         print(r.stdout)
