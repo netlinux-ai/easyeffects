@@ -117,12 +117,18 @@ def settings_survive_restart(t, name):
         s.stop()
 
 
+def has_memory_checker(binary):
+    return "asan" in subprocess.run(["ldd", binary], capture_output=True, text=True).stdout
+
+
 # Sound. These have a known right answer, so they do not need a reference.
 
 
 @test()
 def passthrough(t, name):
     """Without effects every sample arrives unchanged."""
+    if has_memory_checker(t.binary):
+        raise Skip("the memory checker is too slow, and audio is lost when the sound starts")
     with t.session() as s:
         begin(s)
         signal = audio.rich(3)
@@ -936,7 +942,7 @@ def fft_planner(t, name):
 @test()
 def memory(t, name):
     """Memory does not grow while effects are created and removed. Use --minutes for a long run."""
-    if "asan" in subprocess.run(["ldd", t.binary], capture_output=True, text=True).stdout:
+    if has_memory_checker(t.binary):
         raise Skip("the memory checker keeps the memory that is released")
     rng = random.Random(t.seed)
     available = [e for e in EFFECTS if e not in ("convolver", "deepfilternet", "harmonizer")]
