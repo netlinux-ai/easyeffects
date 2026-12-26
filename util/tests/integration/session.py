@@ -143,9 +143,21 @@ class Session:
     def start_pipewire(self):
         self.pipewire = self.spawn(["pipewire"], "pipewire")
         wait_for("the PipeWire socket", (self.root / "run/pipewire-0").exists)
+        self.start_session_manager()
+
+    def start_session_manager(self):
         # The policy profile links streams but does not look for real hardware
         self.wireplumber = self.spawn(["wireplumber", "-p", "policy"], "wireplumber")
         wait_for("the session manager", lambda: "default" in self.run("pw-metadata", check=False).stdout, 15)
+
+    def stop_session_manager(self):
+        self.wireplumber.terminate()
+        self.wireplumber.wait(5)
+
+    def restart_session_manager(self, pause=0.0):
+        self.stop_session_manager()
+        time.sleep(pause)
+        self.start_session_manager()
 
     def _start_display(self):
         for tool in ("Xvfb", "xdotool"):

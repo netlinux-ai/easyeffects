@@ -605,6 +605,41 @@ def audio_sharing(t, name):
         s.stop()
 
 
+@test()
+def session_manager_restart(t, name):
+    """When WirePlumber is restarted, or shows up late, players still go through Easy Effects."""
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", BOOST)]}, load="p")
+        for n in range(3):
+            s.restart_session_manager(pause=0.2 * n)
+            player = s.play(np.tile(audio.stereo(audio.tone(440, 2, -20)), (10, 1)), name=f"player{n}")
+            wait_for(f"player {n + 1} to reach the device", lambda: s.graph().reaches(f"player{n}", "speakers"))
+            check(s.graph().targets_of(f"player{n}") == [SINK], "the player was not sent to our sink")
+            player.terminate()
+        change = audio.rms_db(audio.middle(s.capture(audio.padded(audio.stereo(audio.tone(100, 2, -40)))))) + 43
+        check(change > 10, f"the effects are not in use: {change:.1f} dB")
+        s.stop()
+
+
+@test()
+def ready_quickly(t, name):
+    """The sink can be used soon after the start, also without a session manager."""
+    with t.session() as s:
+        s.add_device("speakers")
+        s.write_settings(StreamOutputs=OUTPUT, EffectsPipelines=NO_INPUT)
+        for manager in (True, False):
+            if not manager:
+                s.stop_session_manager()
+            s.start(wait=False)
+            wait_for("the sink", lambda: SINK in s.graph().nodes, 30, 0.02)
+            start = time.monotonic()
+            wait_for("its ports", lambda: len(s.graph().ports(SINK)) >= 4, 10, 0.02)
+            seconds = time.monotonic() - start
+            t.note(f"{seconds:.2f} s {with if manager else without} WirePlumber")
+            check(seconds < (0.6 if manager else 5), f"the ports took {seconds:.1f} s")
+            s.stop()
+
+
 # Effects that listen to a second signal
 
 
