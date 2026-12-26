@@ -6,7 +6,7 @@ is the fastest and the easiest to repeat.
 | Kind | What runs | What it is for | Time |
 |---|---|---|---|
 | Unit (`*.cpp`) | One function | Calculations, parsing | Milliseconds |
-| Integration (`integration/`) | Easy Effects, PipeWire and WirePlumber | Sound, effect order, presets, devices, input, interface | About 7 minutes, or seconds for one test |
+| Integration (`integration/`) | Easy Effects, PipeWire and WirePlumber | Sound, effect order, presets, devices, input, interface | About 10 minutes, or seconds for one test |
 | Virtual machine (`vm/`) | A whole system with emulated sound cards | Real drivers, USB hotplug, sleep, boot | About 1 minute per test |
 
 None of them touches the audio, the settings or the screen of the person who
@@ -68,8 +68,17 @@ Most tests run in two modes. `nodes` uses one PipeWire node per effect, and
 | `source_rate.*`, `clock_changes_while_playing` | Pitch is right for every sampling rate and after changing the clock |
 | `device_disappears`, `default_device_changes` | The sound goes to the right device |
 | `idle`, `pipewire_restart` | The device can sleep, old audio is not repeated, losing the sound server does not crash |
-| `input_enabled`, `input_disabled`, `audio_sharing` | The microphone is used only when it should be |
-| `pages`, `input_switch` | The interface opens and its switches act on the pipeline |
+| `session_manager_restart`, `ready_quickly` | Players reach the device after WirePlumber is restarted, and the sink does not take long to be usable |
+| `other_streams_survive` | Unlinking the effects does not disconnect other applications |
+| `bad_samples.*`, `memory` | NaN and infinite samples do not silence the effects, and memory does not grow |
+| `sidechain.*`, `echo_canceller.*` | The effects that listen to a second device react to it |
+| `sidechain_life`, `sidechain_players.*`, `sidechain_while_playing` | Sidechains are linked only while in use, never receive players, and do not interrupt the sound |
+| `input_enabled`, `input_disabled`, `audio_sharing`, `microphone_monitoring` | The microphone is used only when it should be |
+| `input_sound` | Applications record what the input effects produce |
+| `autoload`, `broken_presets`, `impulse.*` | Presets follow the device, and damaged files are refused |
+| `command_line`, `local_server`, `local_server_nonsense` | Commands answer what they should, and survive nonsense |
+| `blocklist` | Excluded applications are not moved |
+| `pages`, `effect_pages.*`, `input_switch` | The interface and the controls of every effect open without errors, and the switches act on the pipeline |
 | `self_check.*` | The harness notices defects made on purpose |
 
 ### When a test fails
@@ -80,6 +89,9 @@ programs, besides `results.json` and `junit.xml` for all of them. Use `--keep` t
 tests that pass too.
 
 `random_changes` prints its seed. Repeat it with `--seed`.
+
+The `memory` test takes half a minute. For a long run use, for example,
+`--minutes 120 memory`. It is skipped with the memory checker enabled.
 
 ### Finding memory errors
 
@@ -110,6 +122,8 @@ Add a function to `integration/scenarios.py`:
         check(...)
 
 - Wait for a condition with `wait_for` instead of sleeping.
+- Do not run anything heavy at the same time. PipeWire loses audio blocks in a
+  busy machine and the comparisons fail.
 - Break the code on purpose once, to see that the test fails.
 - When fixing a bug, add the test that would have found it.
 
@@ -142,5 +156,4 @@ the machine from outside, as it happens in reality.
 
 - Short dropouts on real hardware. A virtual machine does not have its timing.
 - Defects of particular devices or drivers, and Bluetooth, which is not emulated.
-- External sidechains and the echo canceller, which have no test yet.
 - Whether it sounds good.
