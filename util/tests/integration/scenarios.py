@@ -836,7 +836,8 @@ def bad_samples(t, name):
     failed = []
     with t.session() as s:
         begin(s, {e: [(f"{e}#0", EFFECTS[e])] for e in effects})
-        good = audio.stereo(audio.tone(440, 1.2, -20))
+        # The voice suppressor removes what is equal in both channels
+        good = audio.stereo(audio.tone(440, 1.2, -20), audio.tone(620, 1.2, -20))
         bad = good[:audio.RATE // 4].copy()
         for i, value in enumerate((np.nan, np.inf, -np.inf, 1e30)):
             bad[2000 + 2000 * i:2100 + 2000 * i] = value
@@ -1195,7 +1196,7 @@ def effect_pages(t, name):
     with t.session() as s:
         begin(s, {e: [(f"{e}#0", EFFECTS.get(e, {}))] for e in effects})
         ui = Interface(s)
-        ui.click("Effects")
+        ui.click("Output")
         s.play(np.tile(audio.rich(5), (24, 1)))
         for e in effects:
             s.load_preset(e)
