@@ -1,0 +1,146 @@
+# Tests
+
+There are three kinds. Use the first one that can show the problem, because it
+is the fastest and the easiest to repeat.
+
+| Kind | What runs | What it is for | Time |
+|---|---|---|---|
+| Unit (`*.cpp`) | One function | Calculations, parsing | Milliseconds |
+| Integration (`integration/`) | Easy Effects, PipeWire and WirePlumber | Sound, effect order, presets, devices, input, interface | About 7 minutes, or seconds for one test |
+| Virtual machine (`vm/`) | A whole system with emulated sound cards | Real drivers, USB hotplug, sleep, boot | About 1 minute per test |
+
+None of them touches the audio, the settings or the screen of the person who
+runs them.
+
+## Integration tests
+
+    cmake -B build -G Ninja -DENABLE_INTEGRATION_TESTS=ON && cmake --build build
+    ctest --test-dir build --output-on-failure
+
+Or without ctest, which is more convenient during development:
+
+    util/tests/integration/run.py                          # everything
+    util/tests/integration/run.py "known.*" order          # some tests
+    util/tests/integration/run.py --list
+    util/tests/integration/run.py --binary /usr/bin/easyeffects
+
+They are not enabled by default because they take minutes and need more
+programs: `python3-numpy`, `pipewire`, `wireplumber` 0.5 or newer, and
+`dbus-daemon`. The interface tests also need `Xvfb`, `xdotool`, `python3-gi` and
+the Atspi introspection data. Tests whose requirements or effect plugins are not
+installed are reported as skipped.
+
+### How they work
+
+Each test has its own temporary home folders, D-Bus bus, PipeWire and
+WirePlumber, with null sinks as sound cards. A WAV file is played to Easy
+Effects, and what arrives to the sound card is recorded and measured.
+
+    test signal -> pw-play -> Easy Effects -> "speakers" -> pw-record -> measurement
+
+The null sinks do not change the samples. This allows two kinds of checks:
+
+- **Against a known answer.** An equalizer band of +9 dB must give +9 dB, a
+  limiter must keep the peak below its threshold, a convolution must match the
+  calculated one. They do not need a reference version.
+- **Against another run.** Two versions, or the two pipeline modes, must give the
+  same samples. An effect that does not repeat itself, such as the ones with an
+  oscillator, is compared with its own usual variation.
+
+Every test also fails if Easy Effects crashes, does not quit, or writes QML
+errors to its log.
+
+Most tests run in two modes. `nodes` uses one PipeWire node per effect, and
+`single` runs all the effects inside our virtual sink.
+
+### What is covered
+
+| Test | What has to be true |
+|---|---|
+| `start_and_quit`, `start_repeatedly`, `second_instance` | Only the expected nodes are created and it quits cleanly, also many times in a row |
+| `settings_survive_restart` | Pipeline and preset are kept |
+| `passthrough` | Without effects the audio does not change |
+| `known.*` | Gain, equalizer, delay, filter, limiter, gate, pitch and convolver do what their controls say |
+| `designs_match.*` | Every effect gives the same samples in both modes |
+| `order`, `repeated_effect` | Effects run in series, in the chosen order, and can be repeated |
+| `reorder_while_playing`, `bypass_while_playing` | The sound continues and the right effects are applied |
+| `random_changes`, `remove_in_use.*` | Many changes during playback do not crash, and the sound is right at the end |
+| `source_rate.*`, `clock_changes_while_playing` | Pitch is right for every sampling rate and after changing the clock |
+| `device_disappears`, `default_device_changes` | The sound goes to the right device |
+| `idle`, `pipewire_restart` | The device can sleep, old audio is not repeated, losing the sound server does not crash |
+| `input_enabled`, `input_disabled`, `audio_sharing` | The microphone is used only when it should be |
+| `pages`, `input_switch` | The interface opens and its switches act on the pipeline |
+| `self_check.*` | The harness notices defects made on purpose |
+
+### When a test fails
+
+The folder `test-results` (see `--artifacts`) has one folder per failed test
+with the recordings, the log of Easy Effects and the ones of the other
+programs, besides `results.json` and `junit.xml` for all of them. Use `--keep` to have the folders of the
+tests that pass too.
+
+`random_changes` prints its seed. Repeat it with `--seed`.
+
+### Finding memory errors
+
+This is how the tests find most defects, because many wrong memory accesses do
+not crash:
+
+    cmake -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZER=ON
+    cmake --build build-asan
+    util/tests/integration/run.py --binary build-asan/src/easyeffects -j 2 --retries 1
+
+That build is slow. If the machine cannot keep up, PipeWire loses audio blocks
+and a comparison fails. That is what `--retries` is for: the report always says
+when a test needed more than one attempt and why the first one failed. Do not
+use it with normal builds.
+
+### Adding a test
+
+Add a function to `integration/scenarios.py`:
+
+    @test()
+    def mute(t, name):
+        """The first line is shown by --list."""
+        with t.session() as s:
+            begin(s, {"p": [("equalizer#0", equalizer(a=(1000, 6)))]}, load="p")
+            out = s.capture(audio.padded(audio.stereo(audio.tone(1000, 2))))
+            s.stop()
+        t.note(f"{audio.rms_db(audio.middle(out)):.1f} dB")
+        check(...)
+
+- Wait for a condition with `wait_for` instead of sleeping.
+- Break the code on purpose once, to see that the test fails.
+- When fixing a bug, add the test that would have found it.
+
+## Virtual machine tests
+
+They use QEMU with KVM, and do not need root. Besides `qemu-system-x86`, they
+need `qemu-utils`, `cloud-image-utils` and an SSH client. The disk image takes
+about 6 GB and has to be prepared once for each package to test:
+
+    util/tests/vm/run.py --folder vm-tests prepare \
+        --cloud-image ubuntu-26.04-server-cloudimg-amd64.img --deb easyeffects.deb
+    util/tests/vm/run.py --folder vm-tests test
+    util/tests/vm/run.py --folder vm-tests test "usb*" --mode single
+
+Every test starts a new machine from that image, with an emulated Intel HDA card
+and an USB one. QEMU writes what each card plays to a file in the host, so the
+tests know what a person would hear. The runner plugs the USB card and wakes up
+the machine from outside, as it happens in reality.
+
+| Test | What has to be true |
+|---|---|
+| `playback` | A preset is applied to the sound that a real driver plays |
+| `usb_card_unplugged` | Unplugging the card in use moves the sound to the other one, and plugging it brings it back, three times |
+| `suspend_while_playing`, `suspend_while_idle` | Sound works after sleeping, at the same level |
+| `sound_server_restart` | Restarting the PipeWire services does not crash Easy Effects |
+| `start_with_the_session` | It starts together with PipeWire at boot, and applies the last preset |
+| `no_sound_card` | It can start without output devices and use the first one that appears |
+
+## What the tests cannot tell
+
+- Short dropouts on real hardware. A virtual machine does not have its timing.
+- Defects of particular devices or drivers, and Bluetooth, which is not emulated.
+- External sidechains and the echo canceller, which have no test yet.
+- Whether it sounds good.

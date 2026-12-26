@@ -123,7 +123,8 @@ class Machine:
         self.qmp("device_del", id="usbcard")
 
     def suspend(self, seconds=5):
-        self.ssh("sudo systemctl suspend", ok=False, timeout=20)
+        # Only once for each machine. QEMU wakes up at once from the following ones.
+        self.ssh("sudo systemctl suspend", ok=False, timeout=8)
         wait_for("the machine to sleep", lambda: self.qmp("query-status")["status"] == "suspended", 40, 0.5)
         time.sleep(seconds)
         self.qmp("system_wakeup")

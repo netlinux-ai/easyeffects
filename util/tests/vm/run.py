@@ -14,12 +14,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+import numpy as np  # noqa: E402
+
 from machine import Machine, audio, check, prepare, wait_for  # noqa: E402
 from session import Failure  # noqa: E402
 
 SINK = "easyeffects_sink"
-QUIETER = [("equalizer#0", {"bypass": False, "input-gain": 0.0, "output-gain": -12.0, "mode": "IIR", "num-bands": 0,
-                            "split-channels": False, "left": {}, "right": {}})]
+FLAT = {"band0": {"type": "Bell", "mode": "APO (DR)", "slope": "x1", "solo": False, "mute": False, "frequency": 1000.0,
+                  "gain": 0.0, "q": 1.5, "width": 4.0}}
+QUIETER = [("equalizer#0", {"bypass": False, "input-gain": 0.0, "output-gain": -12.0, "mode": "IIR", "num-bands": 1,
+                            "split-channels": False, "left": FLAT, "right": FLAT})]
 TESTS = {}
 
 
@@ -42,7 +46,9 @@ def level(m, card, frequency=440, seconds=1.5):
     before = len(m.heard(card))
     time.sleep(seconds + 0.5)
     new = m.heard(card)[before:]
-    return audio.level_at(new[:, 0], frequency) if len(new) > audio.RATE // 2 else -240.0
+    n = audio.RATE // 10
+    # The median ignores the blocks that a busy host loses
+    return float(np.median([audio.level_at(new[i:i + n, 0], frequency) for i in range(0, len(new) - n, n)] or [-240.0]))
 
 
 def hears(m, card, what, timeout=25):
@@ -94,12 +100,11 @@ def suspend_while_playing(m, mode, note):
     begin(m, mode)
     m.play(180)
     before = hears(m, "built_in", "sound")
-    for _ in range(2):
-        m.suspend()
-        m.app_alive()
-        after = hears(m, "built_in", "sound after waking up")
-        check(abs(after - before) < 1, f"the level changed from {before:.1f} to {after:.1f} dB")
-    note("2 times")
+    m.suspend()
+    m.app_alive()
+    after = hears(m, "built_in", "sound after waking up")
+    note(f"{before:.1f} dB before, {after:.1f} dB after")
+    check(abs(after - before) < 1, f"the level changed from {before:.1f} to {after:.1f} dB")
 
 
 @test
@@ -144,9 +149,15 @@ def start_with_the_session(m, mode, note):
     m.ssh("sudo reboot", ok=False)
     wait_for("the reboot", lambda: m.ssh("cat /proc/sys/kernel/random/boot_id", ok=False).stdout not in ("", boot), 120, 1)
     wait_for("Easy Effects", m.app_ready, 40, 0.5)
-    check("quieter" in m.ssh("easyeffects -a output").stdout, "the preset was not kept")
+    # The answer is empty when the application takes more than 0.5 s to reply
+    wait_for("the preset", lambda: "quieter" in m.ssh("easyeffects -a output").stdout, 10, 1)
     m.play()
-    hears(m, "built_in", "sound after booting")
+    quiet = hears(m, "built_in", "sound after booting")
+    m.ssh("easyeffects --bypass 1")
+    time.sleep(2)
+    change = quiet - level(m, "built_in")
+    note(f"the preset gives {change:.1f} dB")
+    check(abs(change + 12) < 0.5, f"the preset is not applied after booting: {change:.1f} dB")
 
 
 @test
@@ -174,6 +185,7 @@ def execute(name, mode, image, folder, key, keep):
                 wait_for("the sound server", lambda: m.ssh("pw-dump >/dev/null", ok=False).returncode == 0, 60, 0.5)
                 TESTS[name](m, mode, notes.append)
                 m.app_alive()
+                check("parsing error" not in m.app_log(), "a preset is not valid")
                 check("AddressSanitizer" not in m.app_log(), "memory error")
             finally:
                 (folder / "easyeffects.log").write_text(m.app_log(3000))
