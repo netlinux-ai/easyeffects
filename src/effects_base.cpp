@@ -23,6 +23,7 @@
 #include <qobjectdefs.h>
 #include <qpoint.h>
 #include <qthread.h>
+#include <qtimer.h>
 #include <qtmetamacros.h>
 #include <qtypes.h>
 #include <spa/utils/defs.h>
@@ -277,6 +278,54 @@ void EffectsBase::create_filters_if_necessary() {
 
     plugins.insert(std::make_pair(name, std::move(filter)));
   }
+}
+
+auto EffectsBase::links_were_lost() const -> bool {
+  const auto device =
+      pipeline_type == PipelineType::output ? DbStreamOutputs::outputDevice() : DbStreamInputs::inputDevice();
+
+  if (pm->connection_lost || pm->model_nodes.get_node_by_name(device).serial == SPA_ID_INVALID) {
+    return false;  // our links will be made again when the device is back
+  }
+
+  const auto links = pm->get_links();
+
+  return std::ranges::any_of(list_proxies, [&](auto* proxy) {
+    const auto id = pw_proxy_get_bound_id(proxy);
+
+    return id != SPA_ID_INVALID && std::ranges::find(links, id, &pw::LinkInfo::id) == links.end();
+  });
+}
+
+void EffectsBase::watch_links(std::function<void()> repair) {
+  auto* timer = new QTimer(this);
+
+  // Many links can be removed at once, and the new ports take some time
+
+  timer->setSingleShot(true);
+  timer->setInterval(300);
+
+  connect(pm, &pw::Manager::linkRemoved, timer, qOverload<>(&QTimer::start), Qt::QueuedConnection);
+
+  connect(timer, &QTimer::timeout, this, [this, repair = std::move(repair)] {
+    if (!links_were_lost()) {
+      repair_attempts = 0U;
+
+      return;
+    }
+
+    if (repair_attempts == 5U) {
+      util::warning("Our links are being removed again and again. Giving up on making them");
+
+      return;
+    }
+
+    repair_attempts++;
+
+    util::debug("Some of our links were removed by another program. Linking our filters again.");
+
+    repair();
+  });
 }
 
 void EffectsBase::remove_unused_filters() {

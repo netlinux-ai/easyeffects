@@ -670,6 +670,12 @@ void Manager::setNodeMute(const uint& serial, const bool& state) {
   sync_wait_unlock();
 }
 
+auto Manager::has_port(const uint& node_id, const std::string& name) const -> bool {
+  const auto ports = link_manager.get_node_ports(node_id);
+
+  return std::ranges::find(ports, name, &PortInfo::name) != ports.end();
+}
+
 auto Manager::count_node_ports(const uint& node_id) const -> uint {
   return link_manager.count_node_ports(node_id);
 }

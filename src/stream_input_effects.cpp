@@ -120,6 +120,14 @@ StreamInputEffects::StreamInputEffects(pw::Manager* pipe_manager) : EffectsBase(
 
   connect(pm, &pw::Manager::linkRemoved, this, &StreamInputEffects::on_link_removed, Qt::QueuedConnection);
 
+  watch_links([this] {
+    disconnect_filters();
+
+    connect_filters();
+
+    Q_EMIT pipelineChanged();
+  });
+
   connect(
       pm, &pw::Manager::sourceRouteChanged, this,
       [](pw::NodeInfo node) {

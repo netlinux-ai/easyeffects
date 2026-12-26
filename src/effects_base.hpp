@@ -28,6 +28,7 @@
 #include <qtypes.h>
 #include <QString>
 #include <chrono>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -110,7 +111,19 @@ class EffectsBase : public QObject {
 
   void deactivate_filters();
 
+  /**
+   * The session manager recreates the ports of a device when it is restarted or
+   * when the device gets another format. The links to the old ports are lost and
+   * nobody but us can make them again. The function repair is called when this
+   * happens.
+   */
+  void watch_links(std::function<void()> repair);
+
  private:
+  [[nodiscard]] auto links_were_lost() const -> bool;
+
+  uint repair_attempts = 0U;
+
   int cached_spectrum_npoints = -1;
   float cached_spectrum_min_freq = -1.0F;
   float cached_spectrum_max_freq = -1.0F;

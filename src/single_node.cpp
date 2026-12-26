@@ -65,6 +65,7 @@ const pw_filter_events SingleNode::events = [] {
 
   e.version = PW_VERSION_FILTER_EVENTS;
   e.state_changed = SingleNode::on_state_changed;
+  e.param_changed = SingleNode::on_param_changed;
   e.process = SingleNode::on_process;
 
   return e;
@@ -187,19 +188,31 @@ void SingleNode::on_state_changed(void* userdata,
   }
 
   if (state == PW_FILTER_STATE_PAUSED && !self->has_ports) {
-    /**
-     * WirePlumber configures the node and then waits for new ports. It only
-     * links streams to us if they show up after that. pw_filter does not tell
-     * us when this configuration happens, so the prototype just waits.
-     */
+    // Usually on_param_changed comes first. This is for systems without a session manager.
 
-    self->has_ports = true;
-
-    timespec value = {.tv_sec = 0, .tv_nsec = 700000000};
-    timespec interval = {.tv_sec = 0, .tv_nsec = 0};
-
-    pw_loop_update_timer(pw_thread_loop_get_loop(self->loop), self->timer, &value, &interval, false);
+    self->add_ports_later(3000);
   }
+}
+
+void SingleNode::on_param_changed(void* userdata, void* port_data, uint32_t id, const spa_pod* param) {
+  /**
+   * With this parameter the session manager asks for ports. It sends audio to
+   * us only if new ones show up after the request. We are asked again when the
+   * session manager is restarted.
+   */
+
+  if (port_data == nullptr && id == SPA_PARAM_PortConfig && param != nullptr) {
+    static_cast<SingleNode*>(userdata)->add_ports_later(0);
+  }
+}
+
+void SingleNode::add_ports_later(const long& milliseconds) {
+  // A time of zero would disable the timer
+
+  timespec value = {.tv_sec = milliseconds / 1000, .tv_nsec = ((milliseconds % 1000) * 1000000) + 1};
+  timespec interval = {.tv_sec = 0, .tv_nsec = 0};
+
+  pw_loop_update_timer(pw_thread_loop_get_loop(loop), timer, &value, &interval, false);
 }
 
 auto SingleNode::add_port(pw_direction direction, const std::string& name, const char* channel) -> Port* {
@@ -213,7 +226,43 @@ auto SingleNode::add_port(pw_direction direction, const std::string& name, const
       pw_filter_add_port(filter, direction, PW_FILTER_PORT_FLAG_MAP_BUFFERS, sizeof(Port), props, nullptr, 0));
 }
 
+auto SingleNode::add_probe() -> Probe {
+  Probe probe;
+
+  {
+    std::scoped_lock<std::mutex> lock(steps_mutex);
+
+    probe.name = "probe_" + util::to_string(probes.size() + 1U);
+  }
+
+  /**
+   * WirePlumber sends audio to the ports whose channel is the best match, and a
+   * channel it does not know is a better match than ours for players without a
+   * channel layout. A known channel that is not in use by players keeps them
+   * away.
+   */
+
+  probe.ports = {add_port(PW_DIRECTION_INPUT, probe.name + "_FL", "BLC"),
+                 add_port(PW_DIRECTION_INPUT, probe.name + "_FR", "BRC")};
+
+  std::scoped_lock<std::mutex> lock(steps_mutex);
+
+  probes.push_back(probe);
+
+  return probe;
+}
+
 void SingleNode::add_ports() {
+  if (has_ports) {
+    // Any new port is enough for the session manager. The next effect that needs a second input will use these.
+
+    add_probe();
+
+    return;
+  }
+
+  has_ports = true;
+
   std::array<Port*, 2U> new_in = {add_port(PW_DIRECTION_INPUT, "playback_FL", "FL"),
                                   add_port(PW_DIRECTION_INPUT, "playback_FR", "FR")};
 
@@ -287,34 +336,20 @@ auto SingleNode::link_probe(const PluginBase* plugin, pw::Manager* pm, const uin
   }
 
   if (name.empty()) {
-    // probes is changed only by the main thread. So its size can be read here.
-
-    Probe probe{.name = "probe_" + util::to_string(probes.size() + 1U), .ports = {}, .user = plugin};
-
-    /**
-     * WirePlumber sends audio to the ports whose channel is the best match, and
-     * a channel it does not know is a better match than ours for players
-     * without a channel layout. A known channel that is not in use by players
-     * keeps them away.
-     */
-
     pm->lock();
 
-    probe.ports = {add_port(PW_DIRECTION_INPUT, probe.name + "_FL", "BLC"),
-                   add_port(PW_DIRECTION_INPUT, probe.name + "_FR", "BRC")};
+    name = add_probe().name;
 
     pm->sync_wait_unlock();
 
-    name = probe.name;
-
     std::scoped_lock<std::mutex> lock(steps_mutex);
 
-    probes.push_back(probe);
+    std::ranges::find(probes, name, &Probe::name)->user = plugin;
   }
 
   // New ports take some time to be known by the link manager
 
-  for (int n = 0; pm->count_node_ports(get_node_id()) < 4U + (2U * probes.size()); n++) {
+  for (int n = 0; !pm->has_port(get_node_id(), name + "_FR"); n++) {
     if (pm->connection_lost || n > 1000) {
       util::warning("single node: the ports of " + name + " are not available");
 

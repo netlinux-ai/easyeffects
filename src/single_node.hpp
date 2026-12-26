@@ -124,7 +124,13 @@ class SingleNode {
 
   void add_ports();
 
+  auto add_probe() -> Probe;
+
+  void add_ports_later(const long& milliseconds);
+
   static void on_process(void* userdata, spa_io_position* position);
+
+  static void on_param_changed(void* userdata, void* port_data, uint32_t id, const spa_pod* param);
 
   static void on_state_changed(void* userdata, pw_filter_state old, pw_filter_state state, const char* error);
 

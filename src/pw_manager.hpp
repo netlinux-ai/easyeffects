@@ -139,6 +139,8 @@ class Manager : public QObject {
 
   [[nodiscard]] auto count_node_ports(const uint& node_id) const -> uint;
 
+  [[nodiscard]] auto has_port(const uint& node_id, const std::string& name) const -> bool;
+
   // Links the output ports of the node output_node_id to the input ports of
   // the node input_node_id
 

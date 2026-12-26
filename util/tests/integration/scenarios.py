@@ -627,7 +627,8 @@ def ready_quickly(t, name):
     with t.session() as s:
         s.add_device("speakers")
         s.write_settings(StreamOutputs=OUTPUT, EffectsPipelines=NO_INPUT)
-        for manager in (True, False):
+        # Without a session manager only our own node can have ports
+        for manager in (True, False) if t.mode == "single" else (True,):
             if not manager:
                 s.stop_session_manager()
             s.start(wait=False)
