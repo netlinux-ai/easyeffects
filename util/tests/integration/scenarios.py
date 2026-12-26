@@ -884,6 +884,25 @@ def bad_samples(t, name):
     check(not failed, f"no good sound after the broken samples: {', '.join(failed)}")
 
 
+@test(cases=("1", "2", "3", "4"))
+def continuous(t, name):
+    """Effects that work with blocks of their own size do not interrupt the sound when it starts."""
+    effects = [e for e in [*EFFECTS, "echo_canceller"] if e not in ("deepfilternet", "harmonizer", "convolver")]
+    failed = []
+    with t.session() as s:
+        effects = effects[int(name[-1]) - 1::4]
+        begin(s, {e: [(f"{e}#0", EFFECTS.get(e, {}))] for e in effects})
+        s.set_clock(force_quantum=1024)
+        for e in effects:
+            s.load_preset(e)
+            out = s.capture(audio.padded(audio.rich(1), 0.3, 0.2))
+            gaps = audio.gaps_ms(out[np.abs(out).max(1).cumsum() > 0], 1e-12, 0.4)
+            if gaps:
+                failed.append(f"{e} {gaps}")
+        s.stop()
+    check(not failed, f"silences in ms: {'; '.join(failed)}")
+
+
 @test()
 def memory(t, name):
     """Memory does not grow while effects are created and removed. Use --minutes for a long run."""
