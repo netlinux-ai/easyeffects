@@ -1,8 +1,9 @@
 easyeffects (8.3.3-1netlinux1~resolute1) resolute; urgency=medium
 
   * NetLinux build of 8.3.3 plus the upstream changes up to 2026-12-26.
-  * Run the output effects inside a single PipeWire node. On by default here.
-  * New option to disable input processing. Off by default here.
+  * New option to run the output effects inside a single PipeWire node. Experimental, off
+    by default. See Preferences, Experimental Features.
+  * New option to disable input processing. See Preferences, Audio.
   * Create the virtual source and other idle nodes only when they are needed.
   * Fix a crash when the Voice Suppressor, the Expander or the Level Meter is
     removed while in use.

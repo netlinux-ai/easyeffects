@@ -27,7 +27,6 @@ execute_after_dh_auto_install:
 	cp -P $(DEPS)/lib/librnnoise.so.* $(DEPS)/lib/libwebrtc-audio-processing-2.so.* $(DEST)$(PRIVATE)/
 	install -m644 $(DEPS)/licenses/rnnoise $(DEST)/usr/share/doc/easyeffects/copyright.rnnoise
 	install -m644 $(DEPS)/licenses/webrtc-audio-processing $(DEST)/usr/share/doc/easyeffects/copyright.webrtc
-	install -D -m644 packaging/easyeffects-defaults $(DEST)/etc/xdg/easyeffects/db/easyeffectsrc
 
 override_dh_makeshlibs:
 

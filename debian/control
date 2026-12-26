@@ -36,5 +36,6 @@ Description: Audio effects for PipeWire applications
  Equalizer, compressor, limiter and many other effects for PipeWire output and
  input.
  .
- This is the NetLinux build. By default the output effects run inside a single
- PipeWire node and input processing is disabled.
+ This is the NetLinux build. The output effects can run inside a single PipeWire
+ node, so that audio tools show only one device, and input processing can be
+ disabled.
