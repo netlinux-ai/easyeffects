@@ -1,3 +1,11 @@
+easyeffects (8.3.3-2netlinux1~resolute1) resolute; urgency=medium
+
+  * Fix data races in the lists of nodes, ports and links, that could crash the
+    application, mostly while starting.
+  * Add integration and virtual machine tests.
+
+ -- Graham <graham@netlinux.co.uk>  Sat, 26 Dec 2026 17:00:00 +0000
+
 easyeffects (8.3.3-1netlinux1~resolute1) resolute; urgency=medium
 
   * NetLinux build of 8.3.3 plus the upstream changes up to 2026-12-26.
