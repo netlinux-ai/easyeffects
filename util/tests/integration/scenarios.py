@@ -870,7 +870,7 @@ def bad_samples(t, name):
     with t.session() as s:
         begin(s, {e: [(f"{e}#0", EFFECTS[e])] for e in effects})
         # The voice suppressor removes what is equal in both channels
-        good = audio.stereo(audio.tone(440, 1.2, -20), audio.tone(620, 1.2, -20))
+        good = audio.stereo(audio.tone(440, 1.2, -8), audio.tone(620, 1.2, -8))
         bad = good[:audio.RATE // 4].copy()
         for i, value in enumerate((np.nan, np.inf, -np.inf, 1e30)):
             bad[2000 + 2000 * i:2100 + 2000 * i] = value
