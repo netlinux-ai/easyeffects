@@ -199,6 +199,10 @@
             <label>Enable the Input Effects Pipeline. When disabled no input device is captured and input streams are left untouched.</label>
             <default>true</default>
         </entry>
+        <entry name="singleNodePipeline" type="Bool">
+            <label>Run all the output effects inside our virtual sink instead of creating one PipeWire node for each effect. Read only when the application starts.</label>
+            <default>false</default>
+        </entry>
         <entry name="processAllInputs" type="Bool">
             <label>Automatically moves Audio Streams to Easy Effects Virtual Source.</label>
             <default>true</default>

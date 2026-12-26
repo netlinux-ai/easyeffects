@@ -32,6 +32,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include "easyeffects_db.h"
 #include "plugin_base.hpp"
 #include "tags_app.hpp"
 #include "tags_pipewire.hpp"
@@ -67,9 +68,13 @@ const pw_filter_events SingleNode::events = [] {
 
 auto SingleNode::enabled() -> bool {
   static const bool value = [] {
-    const auto* v = std::getenv("EE_SINGLE_NODE");
+    // The environment variable has priority because it is useful in tests
 
-    return v != nullptr && std::string_view(v) == "1";
+    if (const auto* v = std::getenv("EE_SINGLE_NODE"); v != nullptr) {
+      return std::string_view(v) == "1";
+    }
+
+    return DbMain::singleNodePipeline();
   }();
 
   return value;

@@ -34,8 +34,8 @@ class PluginBase;
 /**
  * Prototype. A single PipeWire node that is both our virtual sink and the
  * place where the output effects run. The effects are called in series, in the
- * order given to set_steps. Enabled by the environment variable
- * EE_SINGLE_NODE=1.
+ * order given to set_steps. Enabled by the setting singleNodePipeline or by the
+ * environment variable EE_SINGLE_NODE=1.
  *
  * Known limits: external sidechains and the echo canceller probe get silence.
  */
