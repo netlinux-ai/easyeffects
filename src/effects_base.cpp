@@ -95,9 +95,13 @@ EffectsBase::EffectsBase(pw::Manager* pipe_manager, PipelineType pipe_type)
 
   spectrum = std::make_shared<Spectrum>(log_tag, pm, pipeline_type, "0");
 
-  // In the single node mode the output pipeline runs inside of our virtual sink
+  /**
+   * In the single node mode the output pipeline runs inside of our virtual
+   * sink. And a disabled input pipeline does not need any node.
+   */
 
-  const auto needs_own_nodes = !(SingleNode::enabled() && pipeline_type == PipelineType::output);
+  const auto needs_own_nodes =
+      pipeline_type == PipelineType::output ? !SingleNode::enabled() : DbMain::enableInputPipeline();
 
   if (needs_own_nodes && !output_level->connected_to_pw) {
     output_level->connect_to_pw();

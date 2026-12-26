@@ -139,7 +139,7 @@ class TestSignals : public QObject {
 
   data pf_data = {};
 
-  uint node_id = 0U;
+  uint node_id = SPA_ID_INVALID;
 
   std::vector<pw_proxy*> list_proxies;
 
@@ -148,6 +148,14 @@ class TestSignals : public QObject {
   std::mt19937 random_generator;
 
   std::normal_distribution<float> normal_distribution{0.0F, 0.3F};
+
+  // Our node exists only while a test signal is being played
+
+  bool connected_to_pw = false;
+
+  auto connect_node() -> bool;
+
+  void disconnect_node();
 
   void set_channel(const int& value);
 };

@@ -59,6 +59,7 @@
 #include <sys/types.h>
 #include <QCoreApplication>
 #include <QString>
+#include <QTimer>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -86,6 +87,7 @@
 #include "single_node.hpp"
 #include "tags_pipewire.hpp"
 #include "util.hpp"
+#include "virtual_source.hpp"
 
 namespace {
 
@@ -451,6 +453,62 @@ Manager::Manager(QObject* parent)
   sync_wait_unlock();
 
   /**
+   * The virtual source exists only while it is needed. These connections are
+   * made before the ones in the effects pipelines. So when they react to the
+   * same signals the source is already available.
+   */
+
+  auto update_virtual_source = [this] {
+    if (virtual_source::needed()) {
+      if (proxy_stream_input_source != nullptr) {
+        return;
+      }
+
+      lock();
+
+      proxy_stream_input_source = virtual_source::create(core);
+
+      sync_wait_unlock();
+
+      for (int n = 0; n < 5000 && !connection_lost; n++) {
+        ee_source_node = model_nodes.get_node_by_name(tags::pipewire::ee_source_name);
+
+        if (ee_source_node.id != SPA_ID_INVALID && count_node_ports(ee_source_node.id) >= 4U) {
+          return;
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+
+      util::warning("Our virtual source is taking too long to be available");
+    } else {
+      // Giving time for the pipelines to remove their links first
+
+      QTimer::singleShot(500, this, [this] {
+        if (virtual_source::needed() || proxy_stream_input_source == nullptr) {
+          return;
+        }
+
+        lock();
+
+        pw_proxy_destroy(proxy_stream_input_source);
+
+        proxy_stream_input_source = nullptr;
+
+        ee_source_node = NodeInfo();
+
+        sync_wait_unlock();
+
+        util::debug("Our virtual source is not needed anymore. It has been removed");
+      });
+    }
+  };
+
+  connect(DbMain::self(), &DbMain::enableInputPipelineChanged, this, update_virtual_source);
+
+  connect(DbStreamOutputs::self(), &DbStreamOutputs::linkToVirtualSourceChanged, this, update_virtual_source);
+
+  /**
    * In order to make sure model_nodes.append and model_nodes.remove_by_serial
    * are called from the main thread, I had to put the loop that waits for our
    * virtual devices to be ready inside a worker thread.
@@ -469,7 +527,8 @@ Manager::Manager(QObject* parent)
 
           ee_sink_node = model_nodes.get_node_by_name(tags::pipewire::ee_sink_name);
           ee_source_node = model_nodes.get_node_by_name(tags::pipewire::ee_source_name);
-        } while (ee_sink_node.id == SPA_ID_INVALID || ee_source_node.id == SPA_ID_INVALID);
+        } while (ee_sink_node.id == SPA_ID_INVALID ||
+                 (virtual_source::needed() && ee_source_node.id == SPA_ID_INVALID));
 
         if (ee_sink_node.id != SPA_ID_INVALID) {
           util::debug(std::format("{} node successfully retrieved with id {} and serial {}",
@@ -531,7 +590,9 @@ Manager::~Manager() {
     pw_proxy_destroy(proxy_stream_output_sink);
   }
 
-  pw_proxy_destroy(proxy_stream_input_source);
+  if (proxy_stream_input_source != nullptr) {
+    pw_proxy_destroy(proxy_stream_input_source);
+  }
 
   util::debug("Destroying PipeWire registry...");
   pw_proxy_destroy(reinterpret_cast<pw_proxy*>(registry));

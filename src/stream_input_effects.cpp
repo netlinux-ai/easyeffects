@@ -178,6 +178,16 @@ StreamInputEffects::StreamInputEffects(pw::Manager* pipe_manager) : EffectsBase(
 
         set_bypass();
 
+        if (!DbMain::enableInputPipeline()) {
+          if (spectrum->connected_to_pw) {
+            spectrum->disconnect_from_pw();
+          }
+
+          if (output_level->connected_to_pw) {
+            output_level->disconnect_from_pw();
+          }
+        }
+
         autoload_current_device();
       },
       Qt::QueuedConnection);
@@ -311,6 +321,13 @@ void StreamInputEffects::connect_filters() {
   if (!DbMain::enableInputPipeline()) {
     util::debug("The input pipeline is disabled. Aborting the link");
 
+    return;
+  }
+
+  // They are not connected while the input pipeline is disabled
+
+  if ((!spectrum->connected_to_pw && !spectrum->connect_to_pw()) ||
+      (!output_level->connected_to_pw && !output_level->connect_to_pw())) {
     return;
   }
 

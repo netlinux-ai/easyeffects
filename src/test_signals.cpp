@@ -233,31 +233,7 @@ TestSignals::TestSignals(pw::Manager* pipe_manager) : pm(pipe_manager), random_g
   pf_data.out_right = static_cast<port*>(pw_filter_add_port(
       filter, PW_DIRECTION_OUTPUT, PW_FILTER_PORT_FLAG_MAP_BUFFERS, sizeof(port), props_out_right, nullptr, 0));
 
-  if (pw_filter_connect(filter, PW_FILTER_FLAG_RT_PROCESS, nullptr, 0) != 0) {
-    pm->unlock();
-
-    util::warning(std::format("{} cannot connect the filter to PipeWire!", filter_name));
-
-    return;
-  }
-
   pw_filter_add_listener(filter, &listener, &filter_events, &pf_data);
-
-  pm->sync_wait_unlock();
-
-  while (!can_get_node_id) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-
-    if (pm->connection_lost || state == PW_FILTER_STATE_ERROR) {
-      util::warning(std::format("{} is in an error", filter_name));
-
-      return;
-    }
-  }
-
-  pm->lock();
-
-  node_id = pw_filter_get_node_id(filter);
 
   pm->sync_wait_unlock();
 
@@ -294,13 +270,74 @@ TestSignals::~TestSignals() {
 
   spa_hook_remove(&listener);
 
-  pw_filter_set_active(filter, false);
-
-  pw_filter_disconnect(filter);
+  if (connected_to_pw) {
+    pw_filter_disconnect(filter);
+  }
 
   pw_filter_destroy(filter);
 
   pm->sync_wait_unlock();
+}
+
+auto TestSignals::connect_node() -> bool {
+  if (connected_to_pw) {
+    return true;
+  }
+
+  can_get_node_id = false;
+  state = PW_FILTER_STATE_UNCONNECTED;
+
+  pm->lock();
+
+  const auto result = pw_filter_connect(filter, PW_FILTER_FLAG_RT_PROCESS, nullptr, 0);
+
+  pm->sync_wait_unlock();
+
+  if (result != 0) {
+    util::warning("The test signals filter cannot be connected to PipeWire!");
+
+    return false;
+  }
+
+  connected_to_pw = true;
+
+  for (int n = 0; n < 5000 && !pm->connection_lost && state != PW_FILTER_STATE_ERROR; n++) {
+    if (can_get_node_id) {
+      pm->lock();
+
+      node_id = pw_filter_get_node_id(filter);
+
+      pm->unlock();
+
+      if (pm->count_node_ports(node_id) == 2U) {
+        return true;
+      }
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  util::warning("The test signals filter is not available");
+
+  disconnect_node();
+
+  return false;
+}
+
+void TestSignals::disconnect_node() {
+  if (!connected_to_pw) {
+    return;
+  }
+
+  pm->lock();
+
+  pw_filter_disconnect(filter);
+
+  pm->sync_wait_unlock();
+
+  connected_to_pw = false;
+  can_get_node_id = false;
+  node_id = SPA_ID_INVALID;
 }
 
 void TestSignals::set_state(const bool& state) {
@@ -311,6 +348,10 @@ void TestSignals::set_state(const bool& state) {
   reset_phase = true;
 
   if (state) {
+    if (!connect_node()) {
+      return;
+    }
+
     for (const auto& link : pm->link_nodes(node_id, pm->ee_sink_node.id, false)) {
       list_proxies.push_back(link);
     }
@@ -318,6 +359,8 @@ void TestSignals::set_state(const bool& state) {
     pm->destroy_links(list_proxies);
 
     list_proxies.clear();
+
+    disconnect_node();
   }
 }
 
@@ -379,12 +422,16 @@ auto TestSignals::pink_noise() -> float {
 }
 
 bool TestSignals::beginTest() {
-  if (hearing_test || DbTestSignals::enable() || !can_get_node_id) {
+  if (hearing_test || DbTestSignals::enable()) {
     return false;
   }
 
   const auto output = pm->model_nodes.get_node_by_name(DbStreamOutputs::outputDevice());
   if (output.serial == SPA_ID_INVALID || output.id == pm->ee_sink_node.id || output.n_input_ports != 2) {
+    return false;
+  }
+
+  if (!connect_node()) {
     return false;
   }
 

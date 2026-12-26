@@ -259,6 +259,7 @@ target_sources(easyeffects PRIVATE
     tags_plugin_name.cpp
     test_signals.cpp
     util.cpp
+    virtual_source.cpp
     voice_suppressor.cpp
     voice_suppressor_preset.cpp
 )
