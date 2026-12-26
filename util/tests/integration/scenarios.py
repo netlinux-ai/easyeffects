@@ -915,6 +915,21 @@ def continuous(t, name):
 
 
 @test()
+def fft_planner(t, name):
+    """Effects and plugins that use the same FFT library can be created and removed at the same time."""
+    several = [(f"{e}#{i}", EFFECTS[e]) for i in range(3) for e in ("autotune", "crystalizer", "voice_suppressor")]
+    with t.session() as s:
+        begin(s, {"several": several, "none": []})
+        player = s.play(np.tile(audio.rich(5), (12, 1)))
+        for n in range(50):
+            s.ask(f"load_preset:output:{('several', 'none')[n % 2]}\n", reply=False)
+            time.sleep(0.25)
+            s.check_alive()
+        player.terminate()
+        s.stop()
+
+
+@test()
 def memory(t, name):
     """Memory does not grow while effects are created and removed. Use --minutes for a long run."""
     if "asan" in subprocess.run(["ldd", t.binary], capture_output=True, text=True).stdout:
