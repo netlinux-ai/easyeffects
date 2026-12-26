@@ -127,16 +127,25 @@ void Pitch::setup() {
           return;
         }
 
-        latency_n_frames = 0U;
-
         if (data.size() != static_cast<size_t>(n_samples) * 2) {
           data.resize(2U * static_cast<size_t>(n_samples));
         }
 
-        deque_out_L.resize(0U);
-        deque_out_R.resize(0U);
-
         init_soundtouch();
+
+        /**
+         * SoundTouch gives nothing until it has enough samples, and after that
+         * it gives them in blocks of its own size. Starting with silence avoids
+         * interrupting the sound while waiting for the next block.
+         */
+
+        latency_n_frames = static_cast<uint>(snd_touch->getSetting(SETTING_INITIAL_LATENCY) +
+                                             snd_touch->getSetting(SETTING_NOMINAL_OUTPUT_SEQUENCE));
+
+        deque_out_L.assign(latency_n_frames, 0.0F);
+        deque_out_R.assign(latency_n_frames, 0.0F);
+
+        notify_latency = true;
 
         std::scoped_lock<std::mutex> lock(data_mutex);
 
