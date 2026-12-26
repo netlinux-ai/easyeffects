@@ -249,8 +249,8 @@ def install_source(m, source):
     m.ssh("sudo pacman-key --init && sudo pacman-key --populate archlinux", timeout=300)
     m.ssh("sudo pacman -Syu --noconfirm --needed --quiet " + ARCH_PACKAGES, timeout=1800)
     m.ssh("mkdir -p source && tar -xf source.tar -C source && cmake -S source -B build -G Ninja "
-          "-DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr", timeout=300)
-    m.ssh("cmake --build build 2>&1 | tail -n 40; exit ${PIPESTATUS[0]}", timeout=3000)
+          "-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr", timeout=300)
+    m.ssh("cmake --build build --parallel 4 2>&1 | tail -n 40; exit ${PIPESTATUS[0]}", timeout=3000)
     m.ssh("sudo cmake --install build && rm -rf build source.tar && sudo pacman -Scc --noconfirm", timeout=300)
     print(m.ssh("pacman -Q pipewire wireplumber qt6-base kirigami linux").stdout.strip())
 
