@@ -141,14 +141,20 @@ Item {
             }
 
             Kirigami.ListItemDragHandle {
+                id: dragHandle
+
                 /**
                  * From Kirigami 6.33 the ListItemDragHandle widget has a
                  * default "Reorder" text label on Gnome. See issue #5566.
                  * To workaround this issue which shows en allipsized label
                  * below the default drag handle icon, we need to specify an
-                 * empty string for text property.
+                 * empty string for text property. Older Kirigami versions do
+                 * not have this property, so it can't be bound directly.
                  */
-                text: ""
+                Component.onCompleted: {
+                    if ("text" in dragHandle)
+                        dragHandle["text"] = "";
+                }
                 listItem: listItemDelegate
                 listView: delegateItem.listView
                 visible: !DbMain.collapsePluginsList
