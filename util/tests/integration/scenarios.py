@@ -932,22 +932,24 @@ def memory(t, name):
             return int(re.search(r"RssAnon:\s+(\d+)", text)[1]) / 1024
 
         def work(seconds):
-            end, loads, player = time.monotonic() + seconds, 0, None
+            end, loads, player, samples = time.monotonic() + seconds, 0, None, []
             while time.monotonic() < end:
                 if player is None or player.poll() is not None:
                     player = s.spawn(["pw-play", "--target", SINK, str(sound)], "test_player")
                 s.command("-l", f"m{loads % 6}")
                 time.sleep(rng.uniform(0.1, 0.4))
                 s.check_alive()
+                samples.append(used())
                 loads += 1
             player.terminate()
-            return loads
+            return samples
 
         work(12)  # plugins and caches are loaded only once
-        before = used()
-        loads = work(60 * t.minutes)
-        time.sleep(1)
-        growth = used() - before
+        samples = work(60 * t.minutes)
+        # It goes up and down a lot, depending on the effects in use. A leak raises the lowest values.
+        loads, third = len(samples), len(samples) // 3
+        before = min(samples[:third])
+        growth = min(samples[-third:]) - before
         t.note(f"{before:.0f} MB, {growth:+.1f} MB after {loads} presets")
         check(growth < 10 + 0.05 * loads, f"the memory grew {growth:.0f} MB in {loads} presets")
         s.stop()
