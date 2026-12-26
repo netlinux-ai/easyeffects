@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import numpy as np  # noqa: E402
 
-from machine import Machine, audio, check, prepare, wait_for  # noqa: E402
+from machine import Machine, audio, check, install_deb, install_source, prepare, wait_for  # noqa: E402
 from session import Failure  # noqa: E402
 
 SINK = "easyeffects_sink"
@@ -207,8 +207,12 @@ def main():
     p.add_argument("--folder", default="vm-tests", help="disk images and results (default: %(default)s)")
     sub = p.add_subparsers(dest="action", required=True)
     b = sub.add_parser("prepare", help="make the disk image")
-    b.add_argument("--cloud-image", required=True, help="an Ubuntu cloud image")
-    b.add_argument("--deb", required=True, help="the Easy Effects package to test")
+    b.add_argument("--cloud-image", required=True, help="from Ubuntu, or from Arch Linux with --source")
+    what = b.add_mutually_exclusive_group(required=True)
+    what.add_argument("--deb", help="the Easy Effects package to test")
+    what.add_argument("--source", help="folder with the git repository. Its last commit is built in Arch Linux")
+    i = sub.add_parser("integration", help="run the integration tests inside the machine made with --source")
+    i.add_argument("arguments", nargs=argparse.REMAINDER, help="for integration/run.py")
     r = sub.add_parser("test", help="run the tests")
     r.add_argument("patterns", nargs="*")
     r.add_argument("--mode", choices=("nodes", "single", "both"), default="both")
@@ -221,12 +225,22 @@ def main():
     if a.action == "prepare":
         folder.mkdir(parents=True, exist_ok=True)
         start = time.monotonic()
-        prepare(a.cloud_image, a.deb, image, folder / "prepare", key)
+        install = (lambda m: install_deb(m, a.deb)) if a.deb else (lambda m: install_source(m, a.source))
+        prepare(a.cloud_image, install, image, folder / "prepare", key)
         print(f"{image} is ready after {time.monotonic() - start:.0f} s")
         return 0
 
     if not image.exists():
         sys.exit("run the prepare action first")
+    if a.action == "integration":
+        with Machine(image, folder / "integration", key, processors=6, memory=6144) as m:
+            r = m.ssh("source/util/tests/integration/run.py --binary /usr/bin/easyeffects --workdir ~/w --artifacts ~/r "
+                      + " ".join(f"'{x}'" for x in a.arguments) + " 2>&1", ok=False, timeout=3000)
+            m.ssh("tar -czf r.tar.gz r", ok=False)
+            m.fetch("r.tar.gz", folder / "integration/results.tar.gz")
+        print(r.stdout)
+        return r.returncode
+
     modes = ("nodes", "single") if a.mode == "both" else (a.mode,)
     selected = [(n, m) for n in TESTS for m in modes
                 if not a.patterns or any(fnmatch.fnmatch(n, x) for x in a.patterns)]

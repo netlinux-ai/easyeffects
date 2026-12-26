@@ -138,6 +138,14 @@ about 6 GB and has to be prepared once for each package to test:
     util/tests/vm/run.py --folder vm-tests test
     util/tests/vm/run.py --folder vm-tests test "usb*" --mode single
 
+To test with the newest PipeWire, WirePlumber and Qt use an Arch Linux image and
+the source code. The integration tests can run there too:
+
+    util/tests/vm/run.py --folder vm-arch prepare \
+        --cloud-image Arch-Linux-x86_64-cloudimg.qcow2 --source .
+    util/tests/vm/run.py --folder vm-arch test
+    util/tests/vm/run.py --folder vm-arch integration -j 4
+
 Every test starts a new machine from that image, with an emulated Intel HDA card
 and an USB one. QEMU writes what each card plays to a file in the host, so the
 tests know what a person would hear. The runner plugs the USB card and wakes up

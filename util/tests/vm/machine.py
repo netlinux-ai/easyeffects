@@ -31,6 +31,14 @@ users:
 PACKAGES = ("linux-image-generic pipewire pipewire-pulse pipewire-alsa wireplumber alsa-utils dbus-user-session jq "
             "lsp-plugins-lv2 calf-plugins")
 
+# What the package of Arch Linux needs to be built and to run, the effect plugins, and what the integration tests use
+ARCH_PACKAGES = (
+    "base-devel cmake extra-cmake-modules ninja intltool appstream ladspa kirigami kirigami-addons kiconthemes "
+    "kconfigwidgets qqc2-desktop-style breeze-icons qt6-base qt6-graphs pipewire pipewire-pulse pipewire-alsa "
+    "wireplumber lilv libsamplerate libsndfile zita-convolver libebur128 rnnoise soundtouch libbs2b nlohmann-json tbb "
+    "speexdsp gsl webrtc-audio-processing calf deepfilternet-ladspa lsp-plugins-lv2 mda.lv2 x42-plugins-lv2 "
+    "zam-plugins-lv2 alsa-utils jq python-numpy python-gobject at-spi2-core xorg-server-xvfb xdotool")
+
 
 def free_port():
     with socket.socket() as s:
@@ -42,7 +50,7 @@ class Machine:
     """Runs from a temporary layer over the disk image. So every machine starts
     from the same state. With persistent=True the changes are kept."""
 
-    def __init__(self, image, folder, key, persistent=False, seed=None):
+    def __init__(self, image, folder, key, persistent=False, seed=None, processors=2, memory=2048):
         self.folder, self.key = Path(folder), Path(key)
         self.folder.mkdir(parents=True, exist_ok=True)
         self.disk = Path(image)
@@ -51,6 +59,7 @@ class Machine:
             subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", str(Path(image).resolve()),
                             str(self.disk)], check=True)
         self.seed, self.persistent = seed, persistent
+        self.processors, self.memory = processors, memory
         self.port = free_port()
         self.process = self.qmp_socket = None
 
@@ -59,7 +68,7 @@ class Machine:
     def __enter__(self):
         # Every card writes what it plays to a file in the host
         command = [
-            "qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "2", "-m", "2048",
+            "qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", str(self.processors), "-m", str(self.memory),
             "-display", "none", "-serial", f"file:{self.folder}/console.log",
             "-global", "ICH9-LPC.disable_s3=0",
             "-drive", f"file={self.disk},if=virtio",
@@ -159,6 +168,10 @@ class Machine:
         subprocess.run(["scp", "-q", "-i", str(self.key), "-P", str(self.port), "-o", "StrictHostKeyChecking=no", "-o",
                         "UserKnownHostsFile=/dev/null", str(source), f"{USER}@127.0.0.1:{destination}"], check=True)
 
+    def fetch(self, source, destination):
+        subprocess.run(["scp", "-q", "-i", str(self.key), "-P", str(self.port), "-o", "StrictHostKeyChecking=no", "-o",
+                        "UserKnownHostsFile=/dev/null", f"{USER}@127.0.0.1:{source}", str(destination)], check=True)
+
     def graph(self):
         for _ in range(5):
             r = self.ssh("pw-dump", ok=False)
@@ -216,8 +229,34 @@ class Machine:
         self.ssh("systemctl --user stop player", ok=False)
 
 
-def prepare(cloud_image, deb, output, folder, key):
-    """Make the disk image that the tests use."""
+def install_deb(m, deb):
+    """Ubuntu, with the package that users get."""
+    apt = "sudo DEBIAN_FRONTEND=noninteractive apt-get -qq -o DPkg::Lock::Timeout=300 "
+    m.ssh(apt + "update", timeout=300)
+    m.ssh(apt + "install -y --no-install-recommends " + PACKAGES, timeout=1500)
+    m.copy(deb, "easyeffects.deb")
+    m.ssh(apt + "install -y --no-install-recommends ./easyeffects.deb", timeout=1500)
+    m.ssh("sudo apt-get purge -y -qq 'linux-image-*virtual*' || true; "
+          "sudo systemctl disable --now unattended-upgrades apt-daily.timer apt-daily-upgrade.timer || true; "
+          "sudo apt-get clean", ok=False, timeout=300)
+
+
+def install_source(m, source):
+    """Arch Linux, that has the newest versions of everything, with the last commit of this folder."""
+    archive = m.folder / "source.tar"
+    subprocess.run(["git", "-C", str(source), "archive", "-o", str(archive.resolve()), "HEAD"], check=True)
+    m.copy(archive, "source.tar")
+    m.ssh("sudo pacman-key --init && sudo pacman-key --populate archlinux", timeout=300)
+    m.ssh("sudo pacman -Syu --noconfirm --needed --quiet " + ARCH_PACKAGES, timeout=1800)
+    m.ssh("mkdir -p source && tar -xf source.tar -C source && cmake -S source -B build -G Ninja "
+          "-DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr", timeout=300)
+    m.ssh("cmake --build build 2>&1 | tail -n 40; exit ${PIPESTATUS[0]}", timeout=3000)
+    m.ssh("sudo cmake --install build && rm -rf build source.tar && sudo pacman -Scc --noconfirm", timeout=300)
+    print(m.ssh("pacman -Q pipewire wireplumber qt6-base kirigami linux").stdout.strip())
+
+
+def prepare(cloud_image, install, output, folder, key):
+    """Make the disk image that the tests use. install is called with the machine running."""
     folder, output = Path(folder), Path(output)
     folder.mkdir(parents=True, exist_ok=True)
     if not key.exists():
@@ -228,19 +267,13 @@ def prepare(cloud_image, deb, output, folder, key):
                    check=True)
     partial = output.with_suffix(".partial")
     shutil.copy(cloud_image, partial)
-    subprocess.run(["qemu-img", "resize", "-q", str(partial), "12G"], check=True)
+    subprocess.run(["qemu-img", "resize", "-q", str(partial), "16G"], check=True)
 
-    with Machine(partial, folder, key, persistent=True, seed=folder / "seed.img") as m:
+    with Machine(partial, folder, key, persistent=True, seed=folder / "seed.img", processors=6, memory=6144) as m:
         m.ssh("sudo cloud-init status --wait", ok=False, timeout=300)
-        apt = "sudo DEBIAN_FRONTEND=noninteractive apt-get -qq -o DPkg::Lock::Timeout=300 "
-        m.ssh(apt + "update", timeout=300)
-        m.ssh(apt + "install -y --no-install-recommends " + PACKAGES, timeout=1500)
-        m.copy(deb, "easyeffects.deb")
-        m.ssh(apt + "install -y --no-install-recommends ./easyeffects.deb", timeout=1500)
+        install(m)
         # The session of the user starts with the machine, as it does with automatic login
         m.ssh(f"sudo loginctl enable-linger {USER}")
-        m.ssh("sudo apt-get purge -y -qq 'linux-image-*virtual*' || true; "
-              "sudo systemctl disable --now unattended-upgrades apt-daily.timer apt-daily-upgrade.timer || true; "
-              "sudo apt-get clean; sync", ok=False, timeout=300)
+        m.ssh("sync")
         m.shutdown()
     partial.rename(output)
