@@ -909,7 +909,8 @@ def continuous(t, name):
             out = s.capture(audio.padded(audio.rich(1), 0.3, 0.2))
             out = out[np.abs(out).max(1).cumsum() > 0]
             if e == "pitch":
-                out = out[audio.RATE // 10:]  # it moves small pieces of the sound, also the silence before it
+                # It moves small pieces of the sound, also into the silence before and after it
+                out = out[audio.RATE // 20:int(0.95 * audio.RATE)]
             gaps = audio.gaps_ms(out, 1e-12, 0.4)
             if gaps:
                 failed.append(f"{e} {gaps}")
