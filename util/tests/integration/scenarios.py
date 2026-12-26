@@ -1,5 +1,6 @@
 """The integration tests. Each one gets a Context, see run.py."""
 
+import json
 import random
 import re
 import subprocess
@@ -825,6 +826,250 @@ def echo_canceller(t, name):
         t.note(f"echo {change:.1f} dB")
         check(change < -15, f"the echo changed only by {change:.1f} dB")
         s.stop()
+
+
+# Presets and commands
+
+
+def last_preset(s, kind="output"):
+    return s.ask(f"get_last_loaded_preset:{kind}\n")
+
+
+@test()
+def autoload(t, name):
+    """Each device gets the preset chosen for it, and the others the fallback one."""
+    presets = {n: [("equalizer#0", {**equalizer(a=(1000, 0)), "output-gain": g})]
+               for n, g in (("for speakers", -6.0), ("for headphones", -12.0), ("fallback", -3.0))}
+    with t.session() as s:
+        s.add_device("speakers")
+        s.add_device("headphones")
+        s.add_device("other")
+        s.set_default("sink", "speakers")
+        for preset, effects in presets.items():
+            s.write_preset(preset, effects)
+        s.write_autoload("speakers", "for speakers")
+        s.write_autoload("headphones", "for headphones")
+        s.write_settings(StreamOutputs={"useDefaultOutputDevice": True}, EffectsPipelines=NO_INPUT,
+                         Presets={"outputAutoloadingUsesFallback": True, "outputAutoloadingFallbackPreset": "fallback"})
+        s.start()
+        for device, expected in (("headphones", "for headphones"), ("speakers", "for speakers"),
+                                 ("other", "fallback"), ("speakers", "for speakers")):
+            s.set_default("sink", device)
+            wait_for(f"the preset of {device}", lambda: last_preset(s) == expected)
+        s.stop()
+
+
+@test()
+def local_server(t, name):
+    """Other applications can read and change everything the socket offers."""
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", BOOST), ("limiter#0", {"threshold": -7.0})]}, load="p")
+        check(last_preset(s) == "p", "wrong name of the last preset")
+        check(last_preset(s, "input") == "", "there is no input preset")
+
+        for command in ("global_bypass", "audio_sharing", "microphone_monitoring"):
+            get = lambda: s.ask(f"get_{command}\n")
+            check(get() == "2", f"{command} should be off")
+            s.ask(f"toggle_{command}\n", reply=False)
+            wait_for(f"{command} on", lambda: get() == "1")
+            s.ask(f"toggle_{command}\n", reply=False)
+            wait_for(f"{command} off", lambda: get() == "2")
+            if command != "global_bypass":
+                s.ask(f"{command}:1\n", reply=False)
+                wait_for(f"{command} on", lambda: get() == "1")
+                s.ask(f"{command}:0\n", reply=False)
+                wait_for(f"{command} off", lambda: get() == "2")
+
+        check(float(s.get_property("limiter#0", "threshold")) == -7, "the threshold of the limiter is wrong")
+        for effect, control, value in (("limiter#0", "threshold", "-9.5"), ("limiter#0", "alr", "true"),
+                                       ("limiter#0", "sidechainInputDevice", "a name: with symbols"),
+                                       ("equalizer#0:left", "band0Gain", "4"), ("equalizer#0", "numBands", "3")):
+            s.set_property(effect, control, value)
+            wait_for(f"{control} to change", lambda: s.get_property(effect, control) == value, 5)
+
+        for question, answer in (("get_property:output:gate:0:bypass\n", "error_plugin_not_found"),
+                                 ("get_property:output:limiter:0:nothing\n", "error_property_not_found"),
+                                 ("get_property:output:limiter:0:left:bypass\n",
+                                  "error_channel_only_valid_for_equalizer")):
+            check(s.ask(question) == answer, f"{question.strip()} gives {s.ask(question)}")
+        s.stop()
+
+
+@test()
+def local_server_nonsense(t, name):
+    """Broken messages do not hurt."""
+    rng = random.Random(t.seed)
+    with t.session() as s:
+        begin(s, {"p": [("limiter#0", {"threshold": -7.0})]}, load="p")
+        messages = [b"", b"\n", b"\0\0\n", b"x" * 5000, b"set_property" + b":" * 3000 + b"\n",
+                    b"set_property:output:limiter:0:threshold:nan\n", b"set_property:output:limiter:0:threshold:\n",
+                    b"set_property:output:limiter:0:threshold:abc\n", b"set_property:output:limiter:0:mode:9999\n",
+                    b"set_property:output:limiter:0:mode:99999999999999999999\n",
+                    b"set_property:output:limiter:99999999999999999999:mode:1\n", b"set_property:side:limiter:0:mode:1\n",
+                    b"load_preset\n", b"load_preset:output:missing\n", b"load_preset:output:../../../etc/passwd\n",
+                    b"audio_sharing:7\n", b"global_bypass:\n", b"get_property:output:\n"]
+        messages += [bytes(rng.randrange(256) for _ in range(rng.randrange(2000))) for _ in range(20)]
+        for m in messages:
+            s.ask(m, reply=False)
+        s.check_alive()
+        check(last_preset(s) == "p", "the server does not answer anymore")
+        check(audio.rms_db(s.capture(audio.padded(audio.stereo(audio.tone(440, 1, -20))))) > -40, "there is no sound")
+        s.stop()
+
+
+@test()
+def command_line(t, name):
+    """What the command line prints and returns."""
+    with t.session() as s:
+        s.write_preset("in", [], "input")
+        begin(s, {"one": [], "two": [("equalizer#0", BOOST)]}, load="two")
+        out = s.command("-p").stdout
+        for preset in ("one", "two", "in"):
+            check(re.search(rf"^\d+\t{preset}$", out, re.M), f"{preset} is not listed: {out}")
+        wait_for("the last presets", lambda: "two" in s.command("-s").stdout, 5)
+        for arguments in (("-a", "x"), ("-b", "7"), ("--audio-sharing", "x"), ("--microphone-monitoring", "x")):
+            r = s.command(*arguments, check=False)
+            check(r.returncode != 0 and r.stdout.strip(), f"{arguments} is not refused")
+        for option, get in (("--bypass-toggle", "--bypass"), ("--audio-sharing-toggle", "--audio-sharing"),
+                            ("--microphone-monitoring-toggle", "--microphone-monitoring")):
+            state = lambda: s.command(get, "3").stdout.strip()
+            wait_for(f"{get} to be off", lambda: state() == "2", 5)
+            s.command(option)
+            wait_for(f"{option} to turn it on", lambda: state() == "1", 5)
+            s.command(option)
+            wait_for(f"{option} to turn it off", lambda: state() == "2", 5)
+        s.stop()
+
+
+BROKEN_PRESETS = {
+    "empty": "", "text": "hello", "list": "[1, 2]", "half": '{"output": {"blocklist": [], "plugins_order": ["equal',
+    "null": '{"output": null}', "no order": '{"output": {"blocklist": []}}',
+    "wrong order": '{"output": {"blocklist": [], "plugins_order": {"a": 1}}}',
+    "wrong blocklist": '{"output": {"blocklist": 7, "plugins_order": []}}',
+    "missing effect": '{"output": {"blocklist": [], "plugins_order": ["limiter#0"]}}',
+    "unknown effect": '{"output": {"blocklist": [], "plugins_order": ["nothing#0", "limiterx#0", "limiter"]}}',
+    "wrong types": json.dumps({"output": {"blocklist": [], "plugins_order": ["limiter#0"], "limiter#0": {
+        "threshold": "loud", "bypass": [], "mode": 5, "input-gain": None}}}),
+    "huge numbers": json.dumps({"output": {"blocklist": [], "plugins_order": ["limiter#0"], "limiter#0": {
+        "threshold": 1e300, "input-gain": -1e300, "lookahead": 1e99}}}),
+    "same effect twice": json.dumps({"output": {"blocklist": [], "plugins_order": ["limiter#0", "limiter#0"],
+                                                "limiter#0": {"threshold": -3.0}}}),
+    "binary": "\x00\x01\x02\x7f" * 100,
+}
+
+
+@test()
+def broken_presets(t, name):
+    """A damaged preset file is refused without losing the sound."""
+    with t.session() as s:
+        begin(s, {"good": [("equalizer#0", {**equalizer(a=(1000, 0)), "output-gain": -6.0})]})
+        for preset, text in BROKEN_PRESETS.items():
+            (s.root / f"data/easyeffects/output/{preset}.json").write_text(text)
+        for preset in BROKEN_PRESETS:
+            s.command("-l", preset, check=False)
+            time.sleep(0.3)
+            if s.app.poll() is not None:
+                t.note(f"after loading '{preset}'")
+            s.check_alive()
+        s.command("-l", "good")
+        wait_for("the good preset", lambda: last_preset(s) == "good")
+        time.sleep(0.7)
+        signal = audio.stereo(audio.tone(1000, 2, -20))
+        change = audio.rms_db(audio.middle(s.capture(audio.padded(signal)))) - audio.rms_db(audio.middle(signal))
+        check(abs(change + 6) < 0.1, f"the good preset does not work after the broken ones: {change:.2f} dB")
+        s.stop()
+
+
+@test()
+def blocklist(t, name):
+    """Applications in the list of excluded ones, and ignored devices, are left alone."""
+    with t.session() as s:
+        begin(s, StreamOutputs={**OUTPUT, "blocklist": "private_player"})
+        s.set_default("sink", "speakers")
+        silence = np.zeros((audio.RATE * 20, 2))
+        free = ("-P", "{ node.name=%s }")
+        for player, expected in (("test_player", SINK), ("private_player", "speakers")):
+            # Without a target the application goes to where Easy Effects or the session manager want
+            path = s.root / f"{player}.wav"
+            audio.write(path, silence)
+            p = s.spawn(["pw-play", free[0], free[1] % player, str(path)], player)
+            wait_for(f"{player} to be linked to {expected}", lambda: s.graph().targets_of(player) == [expected])
+            time.sleep(0.5)
+            check(s.graph().targets_of(player) == [expected], f"{player} was moved")
+            p.terminate()
+        s.stop()
+
+
+@test()
+def microphone_monitoring(t, name):
+    """The user hears the processed microphone only while it is enabled."""
+    with t.session() as s:
+        s.write_preset("p", [("equalizer#0", BOOST)], "input")
+        begin_input(s, True)
+        s.load_preset("p", "input")
+        for _ in range(2):
+            s.command("--microphone-monitoring", "1")
+            wait_for("the microphone in the speakers", lambda: s.graph().reaches("mic", "speakers"))
+            s.command("--microphone-monitoring", "2")
+            wait_for("silence", lambda: not s.graph().reaches("mic", "speakers"))
+        s.stop()
+
+
+@test()
+def input_sound(t, name):
+    """Applications record the microphone changed by the input effects."""
+    with t.session() as s:
+        s.write_preset("p", [("equalizer#0", {**equalizer(a=(1000, 0)), "output-gain": -6.0})], "input")
+        s.add_device("voice")
+        begin_input(s, True)
+        s.load_preset("p", "input")
+        for c in ("FL", "FR"):
+            s.run("pw-link", f"voice:monitor_{c}", f"mic:input_{c}")
+        signal = audio.rich(3)
+        with s.record(SOURCE, monitor=False) as r:
+            wait_for("the microphone to be processed", lambda: s.graph().reaches("mic", SOURCE))
+            s.play(audio.padded(signal), target="voice", wait=True)
+        d = audio.difference_db(audio.padded(signal) * 10 ** (-6 / 20), r.samples)
+        t.note(f"difference {d:.0f} dB")
+        check(d < -60, f"the recording is not the microphone at -6 dB: {d:.1f} dB")
+        s.stop()
+
+
+@test(cases=("mono", "other_rate", "four_channels", "missing", "damaged"))
+def impulse(t, name):
+    """The convolver reads every kind of file, and refuses the broken ones."""
+    kind = name.split(".")[1]
+    parameters = {"kernel-name": "ir", "autogain": False, "ir-width": 100, "dry": -100.0, "wet": 0.0}
+    x = audio.padded(audio.rich(2))
+    with t.session() as s:
+        if kind == "mono":
+            ir = np.zeros((2400, 1))
+            ir[0], ir[1200] = 0.5, 0.25
+        elif kind == "four_channels":  # left to left, left to right, right to left, right to right
+            ir = np.zeros((2400, 4))
+            ir[0] = 0.5, 0.25, 0.125, 0.5
+        else:
+            ir = np.zeros((2400, 2))
+            ir[0] = 0.5
+        if kind != "missing":
+            s.write_impulse("ir", ir, 96000 if kind == "other_rate" else audio.RATE)
+        if kind == "damaged":
+            path = s.root / "data/easyeffects/irs/ir.irs"
+            path.write_bytes(path.read_bytes()[:30])
+        begin(s, {"p": [("convolver#0", parameters)]}, load="p")
+        out = s.capture(x)
+        s.stop()
+    y = 0.5 * x
+    if kind == "mono":
+        y[1200:] += 0.25 * x[:-1200]
+    elif kind == "four_channels":
+        y = np.stack([0.5 * x[:, 0] + 0.125 * x[:, 1], 0.25 * x[:, 0] + 0.5 * x[:, 1]], 1)
+    elif kind in ("missing", "damaged"):
+        check(not len(audio.trim(out)) or audio.difference_db(x, out) < -60, "without a kernel the sound is changed")
+        return
+    d = audio.difference_db(y, out)
+    t.note(f"difference from the calculated result {d:.0f} dB")
+    check(d < (-25 if kind == "other_rate" else -60), f"the convolution is wrong: {d:.1f} dB")
 
 
 # Interface

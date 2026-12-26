@@ -242,10 +242,17 @@ class Session:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"{name}.json").write_text(json.dumps({kind: section}))
 
-    def write_impulse(self, name, samples):
+    def write_autoload(self, device, preset, kind="output", route=""):
+        """Load a preset when this device is selected. Virtual devices do not have a route."""
+        folder = self.root / f"data/easyeffects/autoload/{kind}"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{device}:{route}.json").write_text(json.dumps(
+            {"device": device, "device-description": device, "device-profile": route, "preset-name": preset}))
+
+    def write_impulse(self, name, samples, rate=audio.RATE):
         folder = self.root / "data/easyeffects/irs"
         folder.mkdir(parents=True, exist_ok=True)
-        audio.write(folder / f"{name}.irs", samples)
+        audio.write(folder / f"{name}.irs", samples, rate)
 
     def start(self, wait=True):
         self.app = self.spawn([self.binary, "--debug"], "easyeffects")
@@ -307,10 +314,24 @@ class Session:
 
     def set_property(self, effect, name, value, kind="output"):
         """Change a control of an effect like other applications do, for example set_property("gate#0", ...)"""
+        self.ask(f"set_property:{kind}:{effect.replace('#', ':')}:{name}:{value}\n", reply=False)
+
+    def get_property(self, effect, name, kind="output"):
+        return self.ask(f"get_property:{kind}:{effect.replace('#', ':')}:{name}\n")
+
+    def ask(self, message, reply=True, timeout=5):
+        """Send a message to the local server and return the answer."""
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+            c.settimeout(timeout)
             c.connect(str(self.root / "run/EasyEffectsServer"))
-            c.sendall(f"set_property:{kind}:{effect.replace(chr(35), chr(58))}:{name}:{value}\n".encode())
-            time.sleep(0.2)  # the server reads one command at a time
+            c.sendall(message.encode() if isinstance(message, str) else message)
+            if not reply:
+                time.sleep(0.2)  # the message is lost if we leave before it is read
+                return None
+            try:
+                return c.recv(4096).decode().strip()
+            except TimeoutError:
+                raise Failure(f"the local server did not answer {message!r}") from None
 
     # Streams
 
