@@ -645,29 +645,33 @@ def ready_quickly(t, name):
 @test()
 def other_streams_survive(t, name):
     """Unlinking the effects when nothing is playing does not touch the streams of other applications."""
-    rng = random.Random(t.seed)
-    rounds = 12
+    lost = total = unlinked = 0
     with t.session() as s:
         begin(s, {"p": [("equalizer#0", BOOST), ("limiter#0", {}), ("gate#0", {}), ("delay#0", {})]}, load="p",
               EffectsPipelines={**NO_INPUT, "outputInactivityTimeout": 1})
-        lost = 0
-        for _ in range(rounds):
+        count = lambda: s.log().count("Unlinking our filters")
+        for n in range(16):
+            before = count()
             s.play(audio.stereo(audio.tone(440, 0.3, -20)), wait=True)
-            time.sleep(rng.uniform(0.75, 1.0))
-            names = [f"victim{i}" for i in range(6)]
-            # They connect while the effects are being unlinked
-            streams = []
-            for n in names:
-                streams.append(s.spawn(["pw-record", "--target", "speakers", "-P",
-                                        "{ node.name=%s stream.capture.sink=true }" % n, "/dev/null"], n))
-                time.sleep(0.05)
-            time.sleep(1.2)
+            # The effects are unlinked about 0.6 s after the player is gone. Many recorders connect around that time.
+            time.sleep(0.4)
+            streams = {}
+            for i in range(10):
+                recorder = f"recorder{n}_{i}"
+                streams[recorder] = s.spawn(["pw-record", "--target", "speakers", "-P",
+                                             "{ node.name=%s stream.capture.sink=true }" % recorder, "/dev/null"],
+                                            "recorders")
+                time.sleep(0.03)
+            time.sleep(0.9)
+            unlinked += count() > before
             g = s.graph()
-            lost += sum(n not in g.nodes or not g.sources_of(n) for n in names)
-            for p in streams:
+            lost += sum(not g.sources_of(x) for x in streams)
+            total += len(streams)
+            for p in streams.values():
                 p.kill()
-        t.note(f"{lost} of {rounds * 6} lost")
-        check(not lost, f"{lost} of {rounds * 6} recorders were disconnected")
+        t.note(f"{lost} of {total} lost while unlinking {unlinked} times")
+        check(unlinked > 8, f"the effects were unlinked only {unlinked} times")
+        check(not lost, f"{lost} of {total} recorders were disconnected")
         s.stop()
 
 
