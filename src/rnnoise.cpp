@@ -157,15 +157,19 @@ void RNNoise::setup() {
 
   resampler_ready = false;
 
-  latency_n_frames = 0U;
-
   resample = rate != rnnoise_rate;
+
+  // The number of samples given by the resampler is not always the same. So this is only exact without it.
+
+  latency_n_frames = resample ? 0U : util::block_latency(n_samples, blocksize);
+
+  notify_latency = true;
 
   data_L.clear();
   data_R.clear();
 
-  buf_out_L.clear();
-  buf_out_R.clear();
+  buf_out_L.assign(latency_n_frames, 0.0F);
+  buf_out_R.assign(latency_n_frames, 0.0F);
 
   resampler_inL = std::make_unique<Resampler>(rate, rnnoise_rate);
   resampler_inR = std::make_unique<Resampler>(rate, rnnoise_rate);

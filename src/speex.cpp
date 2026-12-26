@@ -263,9 +263,11 @@ void Speex::process(std::span<float>& left_in,
   }
 
   for (size_t i = 0; i < n_samples; i++) {
-    data_L[i] = static_cast<spx_int16_t>(left_in[i] * (SHRT_MAX + 1));
+    // Without a limit the samples above the full scale become loud clicks
 
-    data_R[i] = static_cast<spx_int16_t>(right_in[i] * (SHRT_MAX + 1));
+    data_L[i] = static_cast<spx_int16_t>(std::clamp(left_in[i] * (SHRT_MAX + 1), -32768.0F, 32767.0F));
+
+    data_R[i] = static_cast<spx_int16_t>(std::clamp(right_in[i] * (SHRT_MAX + 1), -32768.0F, 32767.0F));
   }
 
   if (speex_preprocess_run(state_left, data_L.data()) == 1) {

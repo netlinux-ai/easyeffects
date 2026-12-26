@@ -884,6 +884,17 @@ def bad_samples(t, name):
     check(not failed, f"no good sound after the broken samples: {', '.join(failed)}")
 
 
+@test()
+def speech_processor_overload(t, name):
+    """A sound above the full scale is limited by the Speech Processor. It must not wrap around."""
+    x = audio.stereo(audio.tone(440, 2, 2))  # 2 dB above the maximum
+    # The rest of its functions are off by default. So the sound should be the same but limited.
+    out = audio.middle(measured(t, "speex", {"enable-denoise": False, "enable-agc": False, "enable-dereverb": False}, x))
+    jump = np.abs(np.diff(out[:, 0])).max()
+    t.note(f"largest step between samples {jump:.2f}")
+    check(jump < 0.3, f"there are clicks: the signal jumps by {jump:.2f}")
+
+
 @test(cases=("1", "2", "3", "4"))
 def continuous(t, name):
     """Effects that work with blocks of their own size do not interrupt the sound when it starts."""
