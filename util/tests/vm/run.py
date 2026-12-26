@@ -36,6 +36,8 @@ def begin(m, mode, **more):
     """The user has one preset, and follows the default device."""
     # A system wide setup may hide the volume of the emulated card
     m.ssh("amixer -q -c 0 sset Master 100% unmute; amixer -q -c 0 sset PCM 100% unmute; true", ok=False)
+    # Some kernels do not restore a lower volume after sleeping, also without Easy Effects
+    m.ssh("wpctl set-volume @DEFAULT_SINK@ 1.0", ok=False)
     m.preset("quieter", QUIETER)
     m.settings(EffectsPipelines={"enableInputPipeline": False, "singleNodePipeline": mode == "single", **more})
     m.start_app()
