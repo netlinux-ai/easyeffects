@@ -61,6 +61,12 @@ class StreamOutputEffects : public EffectsBase {
   void set_bypass();
 
  private:
+  // Where the single node sends its sound. While they do not change there is no need to link it again.
+
+  uint64_t linked_device = SPA_ID_INVALID;
+
+  bool linked_to_virtual_source = false;
+
   void autoload_current_device();
 
   void connect_filters();

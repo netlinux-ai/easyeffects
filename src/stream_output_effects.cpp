@@ -47,16 +47,6 @@
 #include "tags_plugin_name.hpp"
 #include "util.hpp"
 
-namespace {
-
-// Prototype state. What the links of our single node were made for.
-
-uint64_t single_node_output_device = SPA_ID_INVALID;
-
-bool single_node_shares_audio = false;
-
-}  // namespace
-
 StreamOutputEffects::StreamOutputEffects(pw::Manager* pipe_manager) : EffectsBase(pipe_manager, PipelineType::output) {
   singletonInstance = this;
 
@@ -359,8 +349,8 @@ void StreamOutputEffects::connect_filters() {
         }
       }
 
-      single_node_output_device = output_device.serial;
-      single_node_shares_audio = DbStreamOutputs::linkToVirtualSource();
+      linked_device = output_device.serial;
+      linked_to_virtual_source = DbStreamOutputs::linkToVirtualSource();
     }
 
     for (auto* step : steps) {
@@ -536,8 +526,8 @@ void StreamOutputEffects::set_bypass() {
   const auto output_device = pm->model_nodes.get_node_by_name(DbStreamOutputs::outputDevice());
 
   const auto keep_links = SingleNode::self() != nullptr && !list_proxies.empty() &&
-                          output_device.serial == single_node_output_device &&
-                          DbStreamOutputs::linkToVirtualSource() == single_node_shares_audio;
+                          output_device.serial == linked_device &&
+                          DbStreamOutputs::linkToVirtualSource() == linked_to_virtual_source;
 
   // In the single node mode the effects can be changed without a gap in audio
 
