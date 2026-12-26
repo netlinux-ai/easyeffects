@@ -94,8 +94,6 @@ class MultibandCompressor : public PluginBase {
   QList<double> frequency_range_end, envelope_left, envelope_right, curve_left, curve_right, reduction_left,
       reduction_right;
 
-  std::vector<pw_proxy*> list_proxies;
-
   void update_sidechain_links();
 
   void bind_bands();

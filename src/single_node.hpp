@@ -27,9 +27,14 @@
 #include <sys/types.h>
 #include <array>
 #include <mutex>
+#include <string>
 #include <vector>
 
 class PluginBase;
+
+namespace pw {
+class Manager;
+}
 
 /**
  * Prototype. A single PipeWire node that is both our virtual sink and the
@@ -37,7 +42,8 @@ class PluginBase;
  * order given to set_steps. Enabled by the setting singleNodePipeline or by the
  * environment variable EE_SINGLE_NODE=1.
  *
- * Known limits: external sidechains and the echo canceller probe get silence.
+ * External sidechains and the echo canceller need a second input. They get a
+ * pair of ports of this node while they are using it.
  */
 class SingleNode {
  public:
@@ -68,9 +74,25 @@ class SingleNode {
 
   void update_latency();
 
+  /**
+   * Send the audio of a node to the second input of an effect. Nothing is done
+   * if the effect is not one of the current steps.
+   */
+  auto link_probe(const PluginBase* plugin, pw::Manager* pm, const uint& source_node_id) -> std::vector<pw_proxy*>;
+
+  void release_probe(const PluginBase* plugin);
+
  private:
   struct Port {
     int unused;
+  };
+
+  struct Probe {
+    std::string name;
+
+    std::array<Port*, 2U> ports{};
+
+    const PluginBase* user = nullptr;
   };
 
   pw_thread_loop* loop = nullptr;
@@ -87,9 +109,18 @@ class SingleNode {
 
   std::vector<PluginBase*> steps;
 
+  /**
+   * Ports are never removed because the audio thread of PipeWire goes through
+   * its list of ports without a lock. The ones not in use wait for the next
+   * effect. Protected by steps_mutex.
+   */
+  std::vector<Probe> probes;
+
   std::array<std::vector<float>, 4U> buffers;
 
-  std::vector<float> silence_left, silence_right;
+  std::array<std::vector<float>, 2U> probe_buffers;
+
+  auto add_port(pw_direction direction, const std::string& name, const char* channel) -> Port*;
 
   void add_ports();
 

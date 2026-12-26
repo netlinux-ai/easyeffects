@@ -91,7 +91,5 @@ class Compressor : public PluginBase {
 
   DbCompressor* settings = nullptr;
 
-  std::vector<pw_proxy*> list_proxies;
-
   void update_sidechain_links();
 };

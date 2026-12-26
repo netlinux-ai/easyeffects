@@ -58,7 +58,14 @@ class LinkManager : public QObject {
 
   auto register_port(pw_registry* registry, uint32_t id, const char* type, const spa_dict* props) -> bool;
 
-  auto link_nodes(const uint& output_node_id, const uint& input_node_id, const bool& probe_link = false)
+  /**
+   * A node that runs many effects has more than one pair of probe ports. In
+   * this case probe_name says which one to use: probe_name + "_FL" and "_FR".
+   */
+  auto link_nodes(const uint& output_node_id,
+                  const uint& input_node_id,
+                  const bool& probe_link = false,
+                  const std::string& probe_name = "")
       -> std::vector<pw_proxy*>;
 
   static void destroy_links(const std::vector<pw_proxy*>& list);

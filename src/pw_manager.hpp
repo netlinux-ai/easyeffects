@@ -142,7 +142,10 @@ class Manager : public QObject {
   // Links the output ports of the node output_node_id to the input ports of
   // the node input_node_id
 
-  auto link_nodes(const uint& output_node_id, const uint& input_node_id, const bool& probe_link = false)
+  auto link_nodes(const uint& output_node_id,
+                  const uint& input_node_id,
+                  const bool& probe_link = false,
+                  const std::string& probe_name = "")
       -> std::vector<pw_proxy*>;
 
   void destroy_object(const int& id) const;

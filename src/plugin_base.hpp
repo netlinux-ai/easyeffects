@@ -151,6 +151,18 @@ class PluginBase : public QObject {
 
   virtual void update_probe_links();
 
+  /**
+   * Send the audio of a node to our second input. It is used by external
+   * sidechains and by the echo canceller. The previous links are removed.
+   */
+  void link_probe(const uint& source_node_id);
+
+  // When the device is not available the audio comes from our virtual source
+
+  void link_probe_to_device(const QString& device_name);
+
+  void unlink_probe();
+
   virtual auto get_latency_seconds() -> float;
 
   Q_INVOKABLE virtual void reset() = 0;
@@ -219,6 +231,8 @@ class PluginBase : public QObject {
   }
 
  private:
+  std::vector<pw_proxy*> probe_proxies;
+
   uint node_id = 0U;
 
   QTimer* native_ui_timer = nullptr;

@@ -95,8 +95,6 @@ class MultibandLimiter : public PluginBase {
   // plugin updateMeters() function
   QList<double> frequency_range_end, band_input_gain, band_reduction_left, band_reduction_right;
 
-  std::vector<pw_proxy*> list_proxies;
-
   void update_sidechain_links();
 
   void bind_bands();

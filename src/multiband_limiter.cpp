@@ -302,26 +302,12 @@ void MultibandLimiter::process(std::span<float>& left_in,
 
 void MultibandLimiter::update_sidechain_links() {
   if (settings->defaultSidechainSourceLabelsValue()[settings->sidechainSource()] != "External") {
-    pm->destroy_links(list_proxies);
-
-    list_proxies.clear();
+    unlink_probe();
 
     return;
   }
 
-  const auto device_name = settings->sidechainInputDevice();
-
-  auto input_device = pm->model_nodes.get_node_by_name(device_name);
-
-  input_device = input_device.serial == SPA_ID_INVALID ? pm->ee_source_node : input_device;
-
-  pm->destroy_links(list_proxies);
-
-  list_proxies.clear();
-
-  for (const auto& link : pm->link_nodes(input_device.id, get_node_id(), true)) {
-    list_proxies.push_back(link);
-  }
+  link_probe_to_device(settings->sidechainInputDevice());
 }
 
 void MultibandLimiter::update_probe_links() {

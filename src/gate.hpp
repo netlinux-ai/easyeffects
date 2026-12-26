@@ -101,7 +101,5 @@ class Gate : public PluginBase {
 
   DbGate* settings = nullptr;
 
-  std::vector<pw_proxy*> list_proxies;
-
   void update_sidechain_links();
 };

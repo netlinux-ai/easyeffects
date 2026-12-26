@@ -84,7 +84,5 @@ class Limiter : public PluginBase {
 
   DbLimiter* settings = nullptr;
 
-  std::vector<pw_proxy*> list_proxies;
-
   void update_sidechain_links();
 };

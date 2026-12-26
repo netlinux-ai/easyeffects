@@ -720,6 +720,32 @@ void PluginBase::apply_gain(std::span<float>& left, std::span<float>& right, con
 
 void PluginBase::update_probe_links() {}
 
+void PluginBase::link_probe(const uint& source_node_id) {
+  unlink_probe();
+
+  if (auto* node = SingleNode::self(); node != nullptr && pipeline_type == PipelineType::output) {
+    probe_proxies = node->link_probe(this, pm, source_node_id);
+  } else {
+    probe_proxies = pm->link_nodes(source_node_id, get_node_id(), true);
+  }
+}
+
+void PluginBase::link_probe_to_device(const QString& device_name) {
+  const auto device = pm->model_nodes.get_node_by_name(device_name);
+
+  link_probe(device.serial == SPA_ID_INVALID ? pm->ee_source_node.id : device.id);
+}
+
+void PluginBase::unlink_probe() {
+  pm->destroy_links(probe_proxies);
+
+  probe_proxies.clear();
+
+  if (auto* node = SingleNode::self(); node != nullptr) {
+    node->release_probe(this);
+  }
+}
+
 void PluginBase::update_filter_params() {
   if (auto* node = SingleNode::self(); node != nullptr && !connected_to_pw) {
     node->update_latency();

@@ -90,7 +90,5 @@ class Expander : public PluginBase {
   float curve_left = 0.0F, curve_right = 0.0F;
   float envelope_left = 0.0F, envelope_right = 0.0F;
 
-  std::vector<pw_proxy*> list_proxies;
-
   void update_sidechain_links();
 };

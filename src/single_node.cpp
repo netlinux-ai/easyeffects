@@ -27,13 +27,17 @@
 #include <spa/param/props.h>
 #include <spa/pod/builder.h>
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include "easyeffects_db.h"
 #include "plugin_base.hpp"
+#include "pw_manager.hpp"
 #include "tags_app.hpp"
 #include "tags_pipewire.hpp"
 #include "util.hpp"
@@ -97,8 +101,9 @@ SingleNode::SingleNode(pw_core* core, pw_thread_loop* loop) : loop(loop) {
     b.reserve(8192U);
   }
 
-  silence_left.reserve(8192U);
-  silence_right.reserve(8192U);
+  for (auto& b : probe_buffers) {
+    b.reserve(8192U);
+  }
 
   auto* props = pw_properties_new(nullptr, nullptr);
 
@@ -197,23 +202,23 @@ void SingleNode::on_state_changed(void* userdata,
   }
 }
 
+auto SingleNode::add_port(pw_direction direction, const std::string& name, const char* channel) -> Port* {
+  auto* props = pw_properties_new(nullptr, nullptr);
+
+  pw_properties_set(props, PW_KEY_FORMAT_DSP, "32 bit float mono audio");
+  pw_properties_set(props, PW_KEY_PORT_NAME, name.c_str());
+  pw_properties_set(props, "audio.channel", channel);
+
+  return static_cast<Port*>(
+      pw_filter_add_port(filter, direction, PW_FILTER_PORT_FLAG_MAP_BUFFERS, sizeof(Port), props, nullptr, 0));
+}
+
 void SingleNode::add_ports() {
-  auto add = [this](pw_direction direction, const char* name, const char* channel) {
-    auto* props = pw_properties_new(nullptr, nullptr);
+  std::array<Port*, 2U> new_in = {add_port(PW_DIRECTION_INPUT, "playback_FL", "FL"),
+                                  add_port(PW_DIRECTION_INPUT, "playback_FR", "FR")};
 
-    pw_properties_set(props, PW_KEY_FORMAT_DSP, "32 bit float mono audio");
-    pw_properties_set(props, PW_KEY_PORT_NAME, name);
-    pw_properties_set(props, "audio.channel", channel);
-
-    return static_cast<Port*>(
-        pw_filter_add_port(filter, direction, PW_FILTER_PORT_FLAG_MAP_BUFFERS, sizeof(Port), props, nullptr, 0));
-  };
-
-  std::array<Port*, 2U> new_in = {add(PW_DIRECTION_INPUT, "playback_FL", "FL"),
-                                  add(PW_DIRECTION_INPUT, "playback_FR", "FR")};
-
-  std::array<Port*, 2U> new_out = {add(PW_DIRECTION_OUTPUT, "monitor_FL", "FL"),
-                                   add(PW_DIRECTION_OUTPUT, "monitor_FR", "FR")};
+  std::array<Port*, 2U> new_out = {add_port(PW_DIRECTION_OUTPUT, "monitor_FL", "FL"),
+                                   add_port(PW_DIRECTION_OUTPUT, "monitor_FR", "FR")};
 
   {
     std::scoped_lock<std::mutex> lock(steps_mutex);
@@ -261,6 +266,73 @@ void SingleNode::set_steps(std::vector<PluginBase*> list) {
   }
 
   update_latency();
+}
+
+auto SingleNode::link_probe(const PluginBase* plugin, pw::Manager* pm, const uint& source_node_id)
+    -> std::vector<pw_proxy*> {
+  std::string name;
+
+  {
+    std::scoped_lock<std::mutex> lock(steps_mutex);
+
+    if (std::ranges::find(steps, plugin) == steps.end()) {
+      return {};
+    }
+
+    if (auto it = std::ranges::find(probes, nullptr, &Probe::user); it != probes.end()) {
+      it->user = plugin;
+
+      name = it->name;
+    }
+  }
+
+  if (name.empty()) {
+    // probes is changed only by the main thread. So its size can be read here.
+
+    Probe probe{.name = "probe_" + util::to_string(probes.size() + 1U), .ports = {}, .user = plugin};
+
+    /**
+     * WirePlumber sends audio to the ports whose channel is the best match, and
+     * a channel it does not know is a better match than ours for players
+     * without a channel layout. A known channel that is not in use by players
+     * keeps them away.
+     */
+
+    pm->lock();
+
+    probe.ports = {add_port(PW_DIRECTION_INPUT, probe.name + "_FL", "BLC"),
+                   add_port(PW_DIRECTION_INPUT, probe.name + "_FR", "BRC")};
+
+    pm->sync_wait_unlock();
+
+    name = probe.name;
+
+    std::scoped_lock<std::mutex> lock(steps_mutex);
+
+    probes.push_back(probe);
+  }
+
+  // New ports take some time to be known by the link manager
+
+  for (int n = 0; pm->count_node_ports(get_node_id()) < 4U + (2U * probes.size()); n++) {
+    if (pm->connection_lost || n > 1000) {
+      util::warning("single node: the ports of " + name + " are not available");
+
+      return {};
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  return pm->link_nodes(source_node_id, get_node_id(), true, name);
+}
+
+void SingleNode::release_probe(const PluginBase* plugin) {
+  std::scoped_lock<std::mutex> lock(steps_mutex);
+
+  if (auto it = std::ranges::find(probes, plugin, &Probe::user); it != probes.end()) {
+    it->user = nullptr;
+  }
 }
 
 void SingleNode::update_latency() {
@@ -311,26 +383,30 @@ void SingleNode::on_process(void* userdata, spa_io_position* position) {
     return;
   }
 
-  if (self->silence_left.size() != n_samples) {
+  if (self->buffers[0].size() != n_samples) {
     for (auto& b : self->buffers) {
       b.resize(n_samples);
     }
 
-    self->silence_left.resize(n_samples);
-    self->silence_right.resize(n_samples);
+    for (auto& b : self->probe_buffers) {
+      b.resize(n_samples);
+    }
   }
 
   // Effects can change their input. So we never give them PipeWire's buffers.
 
-  for (size_t c = 0U; c < 2U; c++) {
-    const auto* data = static_cast<const float*>(pw_filter_get_dsp_buffer(self->in[c], n_samples));
+  auto read = [n_samples](Port* port, std::vector<float>& buffer) {
+    const auto* data = port != nullptr ? static_cast<const float*>(pw_filter_get_dsp_buffer(port, n_samples)) : nullptr;
 
     if (data != nullptr) {
-      std::copy_n(data, n_samples, self->buffers[c].begin());
+      std::copy_n(data, n_samples, buffer.begin());
     } else {
-      std::ranges::fill(self->buffers[c], 0.0F);
+      std::ranges::fill(buffer, 0.0F);
     }
-  }
+  };
+
+  read(self->in[0], self->buffers[0]);
+  read(self->in[1], self->buffers[1]);
 
   std::span<float> left_in(self->buffers[0]);
   std::span<float> right_in(self->buffers[1]);
@@ -346,11 +422,16 @@ void SingleNode::on_process(void* userdata, spa_io_position* position) {
     }
 
     if (step->enable_probe) {
-      std::ranges::fill(self->silence_left, 0.0F);
-      std::ranges::fill(self->silence_right, 0.0F);
+      const auto probe = std::ranges::find(self->probes, step, &Probe::user);
 
-      std::span<float> probe_left(self->silence_left);
-      std::span<float> probe_right(self->silence_right);
+      // Without a link the second input is silent
+
+      for (size_t c = 0U; c < 2U; c++) {
+        read(probe != self->probes.end() ? probe->ports[c] : nullptr, self->probe_buffers[c]);
+      }
+
+      std::span<float> probe_left(self->probe_buffers[0]);
+      std::span<float> probe_right(self->probe_buffers[1]);
 
       step->process(left_in, right_in, left_out, right_out, probe_left, probe_right);
     } else {

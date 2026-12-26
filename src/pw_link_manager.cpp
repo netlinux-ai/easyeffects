@@ -269,12 +269,22 @@ auto LinkManager::get_ports() const -> std::vector<PortInfo> {
   return list_ports;
 }
 
-auto LinkManager::link_nodes(const uint& output_node_id, const uint& input_node_id, const bool& probe_link)
-    -> std::vector<pw_proxy*> {
+auto LinkManager::link_nodes(const uint& output_node_id,
+                             const uint& input_node_id,
+                             const bool& probe_link,
+                             const std::string& probe_name) -> std::vector<pw_proxy*> {
   std::vector<pw_proxy*> list;
 
   auto output_ports = get_node_ports(output_node_id, "out");
   auto input_ports = get_node_ports(input_node_id, "in");
+
+  if (!probe_name.empty()) {
+    std::erase_if(input_ports, [&](const auto& port) { return !port.name.starts_with(probe_name + "_"); });
+
+    for (auto& port : input_ports) {
+      port.audio_channel = port.name.ends_with("_FL") ? "PROBE_FL" : "PROBE_FR";
+    }
+  }
 
   if (input_ports.empty()) {
     util::debug(std::format("node {} has no input ports yet. Aborting the link", input_node_id));
@@ -298,6 +308,12 @@ auto LinkManager::link_nodes(const uint& output_node_id, const uint& input_node_
     pw_properties_set(props, PW_KEY_LINK_OUTPUT_PORT, util::to_string(outp.id).c_str());
     pw_properties_set(props, PW_KEY_LINK_INPUT_NODE, util::to_string(input_node_id).c_str());
     pw_properties_set(props, PW_KEY_LINK_INPUT_PORT, util::to_string(inp.id).c_str());
+
+    if (!probe_name.empty()) {
+      // Listening to a device must not keep it and our node awake
+
+      pw_properties_set(props, PW_KEY_LINK_PASSIVE, "true");
+    }
 
     pw_thread_loop_lock(thread_loop);
 

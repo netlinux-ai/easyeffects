@@ -325,6 +325,8 @@ void StreamOutputEffects::connect_filters() {
 
     for (const auto& plugin : plugins | std::views::values) {
       if (plugin != nullptr && std::ranges::find(steps, plugin.get()) == steps.end()) {
+        plugin->unlink_probe();
+
         plugin->clear_data();
       }
     }
@@ -352,6 +354,14 @@ void StreamOutputEffects::connect_filters() {
 
       single_node_output_device = output_device.serial;
       single_node_shares_audio = DbStreamOutputs::linkToVirtualSource();
+    }
+
+    for (auto* step : steps) {
+      if (step->name.startsWith(tags::plugin_name::BaseName::echoCanceller)) {
+        step->link_probe(output_device.id);
+      }
+
+      step->update_probe_links();
     }
 
     filtersLinked = true;
@@ -482,6 +492,8 @@ void StreamOutputEffects::disconnect_filters() {
 
     for (const auto& plugin : plugins | std::views::values) {
       if (plugin != nullptr) {
+        plugin->unlink_probe();
+
         plugin->clear_data();
       }
     }

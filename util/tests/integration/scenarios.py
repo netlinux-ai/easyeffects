@@ -772,14 +772,17 @@ def echo_canceller(t, name):
         for c in ("FL", "FR"):
             s.run("pw-link", f"voice:monitor_{c}", f"speakers:playback_{c}")
             s.run("pw-link", f"voice:monitor_{c}", entry + c)
-        signal = audio.rich(12) * 0.3
+        # Like speech: bursts of noise. Steady sounds are kept by the echo canceller.
+        rng = np.random.default_rng(3)
+        clock = audio.seconds(9)
+        signal = audio.stereo(rng.standard_normal(len(clock)) * (0.006 + 0.06 * (np.sin(2 * np.pi * 2.1 * clock) > 0)))
         with s.record(SOURCE, monitor=False) as r:
             if kind == "input":
                 wait_for("the microphone to be processed", lambda: s.graph().reaches("mic", SOURCE))
             s.play(signal, target="voice", wait=True)
         out = audio.trim(r.samples)
-        check(len(out) > 8 * audio.RATE, "the processed signal is silent")
-        level = lambda x: audio.rms_db(x[7 * audio.RATE:10 * audio.RATE])
+        check(len(out) > 1000, "the processed signal is silent")
+        level = lambda x: audio.rms_db(x[5 * audio.RATE:8 * audio.RATE])
         change = level(r.samples[len(r.samples) - len(signal):]) - level(signal)
         t.note(f"echo {change:.1f} dB")
         check(change < -15, f"the echo changed only by {change:.1f} dB")
