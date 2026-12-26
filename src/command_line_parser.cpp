@@ -96,6 +96,18 @@ void CommandLineParser::process_hide_window(bool& show_window) {
   }
 }
 
+void CommandLineParser::exit_with(const int& code) {
+  exit_code = code;
+
+  // This has no effect if the event loop is not running
+
+  QCoreApplication::exit(code);
+}
+
+auto CommandLineParser::get_exit_code() const -> int {
+  return exit_code;
+}
+
 void CommandLineParser::process_events() {
   auto* pm = &presets::Manager::self();
 
@@ -145,10 +157,10 @@ void CommandLineParser::process_events() {
     }
 
     if (ok) {
-      QCoreApplication::exit(EXIT_SUCCESS);
+      exit_with(EXIT_SUCCESS);
     } else {
       Q_EMIT onHideWindow();
-      QCoreApplication::exit(EXIT_FAILURE);
+      exit_with(EXIT_FAILURE);
     }
   }
 
@@ -163,7 +175,7 @@ void CommandLineParser::process_events() {
       Q_EMIT onGetLastLoadedInputOutputPreset();
     }
 
-    QCoreApplication::exit(EXIT_SUCCESS);
+    exit_with(EXIT_SUCCESS);
   }
 
   if (parser->isSet("presets")) {
@@ -195,7 +207,7 @@ void CommandLineParser::process_events() {
 
     Q_EMIT onHideWindow();
 
-    QCoreApplication::exit(EXIT_SUCCESS);
+    exit_with(EXIT_SUCCESS);
   }
 
   if (parser->isSet("load-preset")) {
@@ -218,11 +230,11 @@ void CommandLineParser::process_events() {
     Q_EMIT onHideWindow();
 
     if (ok) {
-      QCoreApplication::exit(EXIT_SUCCESS);
+      exit_with(EXIT_SUCCESS);
     } else {
       std::cout << i18n("Specified preset does not exist.").toStdString() << '\n';
 
-      QCoreApplication::exit(EXIT_FAILURE);
+      exit_with(EXIT_FAILURE);
     }
   }
 
@@ -244,9 +256,9 @@ void CommandLineParser::process_events() {
     }
 
     if (ok) {
-      QCoreApplication::exit(EXIT_SUCCESS);
+      exit_with(EXIT_SUCCESS);
     } else {
-      QCoreApplication::exit(EXIT_FAILURE);
+      exit_with(EXIT_FAILURE);
     }
   }
 
@@ -263,7 +275,7 @@ void CommandLineParser::process_events() {
 
     Q_EMIT onHideWindow();
 
-    QCoreApplication::exit(EXIT_SUCCESS);
+    exit_with(EXIT_SUCCESS);
   }
 
   if (parser->isSet("microphone-monitoring")) {
@@ -284,16 +296,16 @@ void CommandLineParser::process_events() {
     }
 
     if (ok) {
-      QCoreApplication::exit(EXIT_SUCCESS);
+      exit_with(EXIT_SUCCESS);
     } else {
-      QCoreApplication::exit(EXIT_FAILURE);
+      exit_with(EXIT_FAILURE);
     }
   }
 
   if (parser->isSet("microphone-monitoring-toggle")) {
     Q_EMIT onToggleMicrophoneMonitoring();
 
-    QCoreApplication::exit(EXIT_SUCCESS);
+    exit_with(EXIT_SUCCESS);
   }
 
   if (parser->isSet("audio-sharing")) {
@@ -314,16 +326,16 @@ void CommandLineParser::process_events() {
     }
 
     if (ok) {
-      QCoreApplication::exit(EXIT_SUCCESS);
+      exit_with(EXIT_SUCCESS);
     } else {
-      QCoreApplication::exit(EXIT_FAILURE);
+      exit_with(EXIT_FAILURE);
     }
   }
 
   if (parser->isSet("audio-sharing-toggle")) {
     Q_EMIT onToggleAudioSharing();
 
-    QCoreApplication::exit(EXIT_SUCCESS);
+    exit_with(EXIT_SUCCESS);
   }
 
   if (is_primary) {

@@ -42,6 +42,8 @@ class CommandLineParser : public QObject {
 
   void process_events();
 
+  [[nodiscard]] auto get_exit_code() const -> int;
+
   void set_is_primary(const bool& state);
 
  Q_SIGNALS:
@@ -79,4 +81,8 @@ class CommandLineParser : public QObject {
   std::unique_ptr<QCommandLineParser> parser;
 
   bool is_primary = true;
+
+  int exit_code = 0;
+
+  void exit_with(const int& code);
 };

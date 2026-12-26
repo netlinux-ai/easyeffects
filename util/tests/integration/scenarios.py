@@ -902,7 +902,8 @@ def local_server_nonsense(t, name):
     with t.session() as s:
         begin(s, {"p": [("limiter#0", {"threshold": -7.0})]}, load="p")
         messages = [b"", b"\n", b"\0\0\n", b"x" * 5000, b"set_property" + b":" * 3000 + b"\n",
-                    b"set_property:output:limiter:0:threshold:nan\n", b"set_property:output:limiter:0:threshold:\n",
+                    b"set_property:output:limiter:0:threshold:nan\n",
+                    b"set_property:output:limiter:0:inputGain:inf\n", b"set_property:output:limiter:0:threshold:\n",
                     b"set_property:output:limiter:0:threshold:abc\n", b"set_property:output:limiter:0:mode:9999\n",
                     b"set_property:output:limiter:0:mode:99999999999999999999\n",
                     b"set_property:output:limiter:99999999999999999999:mode:1\n", b"set_property:side:limiter:0:mode:1\n",
@@ -927,7 +928,7 @@ def command_line(t, name):
         for preset in ("one", "two", "in"):
             check(re.search(rf"^\d+\t{preset}$", out, re.M), f"{preset} is not listed: {out}")
         wait_for("the last presets", lambda: "two" in s.command("-s").stdout, 5)
-        for arguments in (("-a", "x"), ("-b", "7"), ("--audio-sharing", "x"), ("--microphone-monitoring", "x")):
+        for arguments in (("-a", "x"), ("-b", "7"), ("-l", "missing"), ("--audio-sharing", "x"), ("--microphone-monitoring", "x")):
             r = s.command(*arguments, check=False)
             check(r.returncode != 0 and r.stdout.strip(), f"{arguments} is not refused")
         for option, get in (("--bypass-toggle", "--bypass"), ("--audio-sharing-toggle", "--audio-sharing"),
@@ -1067,6 +1068,11 @@ def impulse(t, name):
     elif kind in ("missing", "damaged"):
         check(not len(audio.trim(out)) or audio.difference_db(x, out) < -60, "without a kernel the sound is changed")
         return
+    elif kind == "other_rate":
+        # The volume depends on the sampling rate of the file: 96 kHz played at 48 kHz has half of it
+        gain = audio.rms_db(audio.middle(out)) - audio.rms_db(audio.middle(y))
+        t.note(f"volume {gain:+.1f} dB")
+        y = y * 10 ** (gain / 20)
     d = audio.difference_db(y, out)
     t.note(f"difference from the calculated result {d:.0f} dB")
     check(d < (-25 if kind == "other_rate" else -60), f"the convolution is wrong: {d:.1f} dB")

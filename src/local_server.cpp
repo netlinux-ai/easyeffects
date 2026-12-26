@@ -24,6 +24,7 @@
 #include <qtmetamacros.h>
 #include <QLocalServer>
 #include <QMetaType>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <format>
@@ -322,7 +323,9 @@ void LocalServer::set_property(const std::string& pipeline,
     case QMetaType::Float: {
       double v = 0.0;
 
-      if (util::str_to_num(value, v)) {
+      // Some plugins never recover after receiving a value that is not finite
+
+      if (util::str_to_num(value, v) && std::isfinite(v)) {
         db->setProperty(property.c_str(), v);
       } else {
         util::warning(std::format("LocalServer: Invalid float value for {}", property));
