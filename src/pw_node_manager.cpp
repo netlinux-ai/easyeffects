@@ -59,6 +59,7 @@
 #include <vector>
 #include "db_manager.hpp"
 #include "pw_metadata_manager.hpp"
+#include "single_node.hpp"
 #include "tags_app.hpp"
 #include "tags_pipewire.hpp"
 #include "util.hpp"
@@ -760,8 +761,12 @@ auto NodeManager::load_virtual_devices(pw_core* core) -> std::pair<pw_proxy*, pw
   pw_properties_set(props_sink, "monitor.passthrough", "true");
   pw_properties_set(props_sink, "priority.session", "0");
 
-  auto proxy_stream_output_sink = static_cast<pw_proxy*>(
-      pw_core_create_object(core, "adapter", PW_TYPE_INTERFACE_Node, PW_VERSION_NODE, &props_sink->dict, 0));
+  // In the single node mode our sink is created by SingleNode
+
+  auto* proxy_stream_output_sink =
+      SingleNode::enabled() ? nullptr
+                            : static_cast<pw_proxy*>(pw_core_create_object(core, "adapter", PW_TYPE_INTERFACE_Node,
+                                                                           PW_VERSION_NODE, &props_sink->dict, 0));
 
   pw_properties_free(props_sink);
 

@@ -75,6 +75,7 @@
 #include "pw_manager.hpp"
 #include "reverb.hpp"
 #include "rnnoise.hpp"
+#include "single_node.hpp"
 #include "spectrum.hpp"
 #include "spectrum_dsp.hpp"
 #include "speex.hpp"
@@ -94,11 +95,15 @@ EffectsBase::EffectsBase(pw::Manager* pipe_manager, PipelineType pipe_type)
 
   spectrum = std::make_shared<Spectrum>(log_tag, pm, pipeline_type, "0");
 
-  if (!output_level->connected_to_pw) {
+  // In the single node mode the output pipeline runs inside of our virtual sink
+
+  const auto needs_own_nodes = !(SingleNode::enabled() && pipeline_type == PipelineType::output);
+
+  if (needs_own_nodes && !output_level->connected_to_pw) {
     output_level->connect_to_pw();
   }
 
-  if (!spectrum->connected_to_pw) {
+  if (needs_own_nodes && !spectrum->connected_to_pw) {
     spectrum->connect_to_pw();
   }
 

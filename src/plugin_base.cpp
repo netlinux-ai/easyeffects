@@ -55,6 +55,7 @@
 #include "db_manager.hpp"
 #include "pipeline_type.hpp"
 #include "pw_manager.hpp"
+#include "single_node.hpp"
 #include "tags_app.hpp"
 #include "tags_plugin_name.hpp"
 #include "util.hpp"
@@ -720,6 +721,12 @@ void PluginBase::apply_gain(std::span<float>& left, std::span<float>& right, con
 void PluginBase::update_probe_links() {}
 
 void PluginBase::update_filter_params() {
+  if (auto* node = SingleNode::self(); node != nullptr && !connected_to_pw) {
+    node->update_latency();
+
+    return;
+  }
+
   pw_loop_invoke(pw_thread_loop_get_loop(pm->thread_loop), update_filter, 1, nullptr, 0, false, this);  // NOLINT
 }
 

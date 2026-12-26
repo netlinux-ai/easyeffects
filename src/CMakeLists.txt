@@ -224,6 +224,7 @@ target_sources(easyeffects PRIVATE
     pitch.cpp
     pitch_preset.cpp
     plugin_base.cpp
+    single_node.cpp
     plugin_preset_base.cpp
     presets_autoload_manager.cpp
     presets_community_manager.cpp

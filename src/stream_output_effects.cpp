@@ -43,9 +43,20 @@
 #include "presets_manager.hpp"
 #include "pw_manager.hpp"
 #include "pw_objects.hpp"
+#include "single_node.hpp"
 #include "tags_pipewire.hpp"
 #include "tags_plugin_name.hpp"
 #include "util.hpp"
+
+namespace {
+
+// Prototype state. What the links of our single node were made for.
+
+uint64_t single_node_output_device = SPA_ID_INVALID;
+
+bool single_node_shares_audio = false;
+
+}  // namespace
 
 StreamOutputEffects::StreamOutputEffects(pw::Manager* pipe_manager) : EffectsBase(pipe_manager, PipelineType::output) {
   singletonInstance = this;
@@ -292,6 +303,64 @@ void StreamOutputEffects::connect_filters() {
     }
   }
 
+  if (auto* node = SingleNode::self(); node != nullptr) {
+    // Everything runs in series inside of a single node, in the list order
+
+    std::vector<PluginBase*> steps;
+
+    if (!DbMain::bypass()) {
+      for (const auto& name : DbStreamOutputs::plugins()) {
+        if (plugins.contains(name) && plugins[name] != nullptr) {
+          steps.push_back(plugins[name].get());
+        }
+      }
+    }
+
+    steps.push_back(spectrum.get());
+    steps.push_back(output_level.get());
+
+    node->set_steps(steps);
+
+    // The effects left out are not in use anymore. Remove their old audio.
+
+    for (const auto& plugin : plugins | std::views::values) {
+      if (plugin != nullptr && std::ranges::find(steps, plugin.get()) == steps.end()) {
+        plugin->clear_data();
+      }
+    }
+
+    remove_unused_filters();
+
+    if (list_proxies.empty()) {
+      for (int n = 0; pm->count_node_ports(node->get_node_id()) < 4U; n++) {
+        if (pm->connection_lost || n > 5000) {
+          util::warning("The ports of our single node are not available. Aborting the link");
+
+          return;
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+
+      list_proxies = pm->link_nodes(node->get_node_id(), output_device.id);
+
+      if (DbStreamOutputs::linkToVirtualSource()) {
+        for (auto* link : pm->link_nodes(node->get_node_id(), pm->ee_source_node.id)) {
+          list_proxies.push_back(link);
+        }
+      }
+
+      single_node_output_device = output_device.serial;
+      single_node_shares_audio = DbStreamOutputs::linkToVirtualSource();
+    }
+
+    filtersLinked = true;
+
+    Q_EMIT filtersLinkedChanged();
+
+    return;
+  }
+
   // Link global level meter to output device.
 
   uint next_node_id = output_device.id;
@@ -408,6 +477,16 @@ void StreamOutputEffects::connect_filters() {
 }
 
 void StreamOutputEffects::disconnect_filters() {
+  if (auto* node = SingleNode::self(); node != nullptr) {
+    node->set_steps({});
+
+    for (const auto& plugin : plugins | std::views::values) {
+      if (plugin != nullptr) {
+        plugin->clear_data();
+      }
+    }
+  }
+
   std::set<uint> link_id_list;
 
   const auto selected_plugins_list = DbMain::bypass() ? QStringList() : DbStreamOutputs::plugins();
@@ -456,7 +535,17 @@ void StreamOutputEffects::disconnect_filters() {
 }
 
 void StreamOutputEffects::set_bypass() {
-  disconnect_filters();
+  const auto output_device = pm->model_nodes.get_node_by_name(DbStreamOutputs::outputDevice());
+
+  const auto keep_links = SingleNode::self() != nullptr && !list_proxies.empty() &&
+                          output_device.serial == single_node_output_device &&
+                          DbStreamOutputs::linkToVirtualSource() == single_node_shares_audio;
+
+  // In the single node mode the effects can be changed without a gap in audio
+
+  if (!keep_links) {
+    disconnect_filters();
+  }
 
   connect_filters();
 

@@ -83,6 +83,7 @@
 #include "pw_module_manager.hpp"
 #include "pw_node_manager.hpp"
 #include "pw_objects.hpp"
+#include "single_node.hpp"
 #include "tags_pipewire.hpp"
 #include "util.hpp"
 
@@ -441,6 +442,10 @@ Manager::Manager(QObject* parent)
 
     proxy_stream_input_source = r.first;
     proxy_stream_output_sink = r.second;
+
+    if (SingleNode::enabled()) {
+      SingleNode::create(core, thread_loop);
+    }
   }
 
   sync_wait_unlock();
@@ -520,7 +525,12 @@ Manager::~Manager() {
 
   metadata_manager.destroy_metadata();
 
-  pw_proxy_destroy(proxy_stream_output_sink);
+  SingleNode::destroy();
+
+  if (proxy_stream_output_sink != nullptr) {
+    pw_proxy_destroy(proxy_stream_output_sink);
+  }
+
   pw_proxy_destroy(proxy_stream_input_source);
 
   util::debug("Destroying PipeWire registry...");
