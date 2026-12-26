@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import tempfile
 import time
@@ -292,12 +293,19 @@ class Session:
         reports = list(self.artifacts.glob("asan*"))
         check(not reports, f"memory error, see {[str(r) for r in reports]}")
 
+    def set_property(self, effect, name, value, kind="output"):
+        """Change a control of an effect like other applications do, for example set_property("gate#0", ...)"""
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+            c.connect(str(self.root / "run/EasyEffectsServer"))
+            c.sendall(f"set_property:{kind}:{effect.replace(chr(35), chr(58))}:{name}:{value}\n".encode())
+            time.sleep(0.2)  # the server reads one command at a time
+
     # Streams
 
-    def play(self, samples, target=SINK, name="test_player", rate=audio.RATE, wait=False):
+    def play(self, samples, target=SINK, name="test_player", rate=audio.RATE, wait=False, options=()):
         path = self.root / f"{name}-{time.monotonic_ns()}.wav"
         audio.write(path, samples, rate)
-        p = self.spawn(["pw-play", "--target", target, "-P", "{ node.name=%s }" % name, str(path)], name)
+        p = self.spawn(["pw-play", "--target", target, "-P", "{ node.name=%s }" % name, *options, str(path)], name)
         if wait:
             p.wait(len(samples) / rate + 15)
         return p
@@ -305,10 +313,10 @@ class Session:
     def record(self, target, name="test_recorder", monitor=True):
         return Recording(self, target, name, monitor)
 
-    def capture(self, samples, target="speakers", rate=audio.RATE, during=None):
+    def capture(self, samples, target="speakers", rate=audio.RATE, during=None, options=()):
         """Play samples through Easy Effects and return what reaches the device."""
         with self.record(target) as r:
-            player = self.play(samples, rate=rate)
+            player = self.play(samples, rate=rate, options=options)
             if during is not None:
                 during()
             player.wait(len(samples) / rate + 20)
@@ -341,6 +349,7 @@ class Graph:
 
     def __init__(self, objects):
         self.nodes, self._ports, links, names = {}, {}, [], {}
+        port_names, port_links = {}, []
         for o in objects:
             info = o.get("info") or {}
             if o["type"] == "PipeWire:Interface:Node":
@@ -348,10 +357,16 @@ class Graph:
                 names[o["id"]] = name
                 self.nodes[name] = {"id": o["id"], "state": info.get("state"), "props": info.get("props") or {}}
             elif o["type"] == "PipeWire:Interface:Port":
-                self._ports.setdefault((info.get("props") or {}).get("node.id"), []).append(o["id"])
+                props = info.get("props") or {}
+                self._ports.setdefault(props.get("node.id"), []).append(o["id"])
+                port_names[o["id"]] = props.get("port.name", "")
             elif o["type"] == "PipeWire:Interface:Link":
                 links.append((info.get("output-node-id"), info.get("input-node-id")))
+                port_links.append((info.get("output-port-id"), info.get("input-port-id")))
         self.links = {(names.get(a, "?"), names.get(b, "?")) for a, b in links}
+        # (origin node, origin port, destination node, destination port)
+        self.port_links = sorted((names.get(a, "?"), port_names.get(c, "?"), names.get(b, "?"), port_names.get(d, "?"))
+                                 for (a, b), (c, d) in zip(links, port_links))
 
     def node(self, name):
         check(name in self.nodes, f"there is no node {name}")

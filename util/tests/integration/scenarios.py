@@ -605,6 +605,188 @@ def audio_sharing(t, name):
         s.stop()
 
 
+# Effects that listen to a second signal
+
+
+def every_band(**parameters):
+    return {f"band{i}": parameters for i in range(8)}
+
+
+# effect: (parameters, True when the second signal turns the volume down)
+SIDECHAINS = {
+    "compressor": ({"threshold": -40.0, "ratio": 10.0, "attack": 5.0, "release": 50.0,
+                    "sidechain": {"type": "External"}}, True),
+    "expander": ({"threshold": -20.0, "ratio": 10.0, "attack": 5.0, "release": 50.0,
+                  "sidechain": {"type": "External"}}, False),
+    "gate": ({"curve-threshold": -20.0, "reduction": -40.0, "attack": 5.0, "release": 50.0,
+              "sidechain": {"type": "External"}}, False),
+    "limiter": ({"threshold": -30.0, "gain-boost": False, "alr": False, "sidechain-type": "External"}, True),
+    "multiband_compressor": (every_band(**{"attack-threshold": -40.0, "ratio": 10.0, "sidechain-type": "External"}),
+                             True),
+    "multiband_gate": (every_band(**{"curve-threshold": -20.0, "reduction": -40.0, "sidechain-type": "External"}),
+                       False),
+    "multiband_limiter": ({"sidechain-source": "External", "gain-boost": False, "threshold": -30.0,
+                           **every_band(**{"threshold": -30.0})}, True),
+}
+
+
+def key_effect(s, device="key"):
+    """Play a steady tone while another one starts and stops in the device that controls the effect. Return how
+    much the volume changes, in dB."""
+    key = np.concatenate([np.zeros(int(2.5 * audio.RATE)), audio.tone(440, 2.5, -6)])
+    out = s.capture(audio.padded(audio.stereo(audio.tone(440, 4, -20))),
+                    during=lambda: s.play(audio.stereo(key), target=device, name="key_player"))
+    level = lambda a, b: audio.rms_db(out[int(a * audio.RATE):int(b * audio.RATE)])
+    # The recording starts a bit before the player. So find where the tone starts using the loudest settings:
+    # what matters is the level at the start, when the key is silent, against the level when it is loud.
+    start = np.flatnonzero(np.abs(out).max(1) > 2e-5)
+    check(len(start), "no sound reached the output device")
+    start = start[0] / audio.RATE
+    return level(start + 2.3, start + 3.3) - level(start + 0.4, start + 1.0)
+
+
+@test(cases=tuple(SIDECHAINS))
+def sidechain(t, name):
+    """An effect with an external sidechain is controlled by the sound of another device."""
+    effect = name.split(".")[1]
+    parameters, ducks = SIDECHAINS[effect]
+    with t.session() as s:
+        s.add_device("key")
+        begin(s, {"p": [(f"{effect}#0", parameters)]}, load="p")
+        if s.missing_plugin():
+            raise Skip("the plugin is not installed")
+        s.set_property(f"{effect}#0", "sidechainInputDevice", "key")
+        wait_for("the sidechain to be linked", lambda: s.graph().targets_of("key"))
+        change = key_effect(s)
+        t.note(f"{change:+.1f} dB")
+        check(change < -10 if ducks else change > 10, f"the other device changed the volume by {change:.1f} dB")
+        s.stop()
+
+
+@test()
+def sidechain_life(t, name):
+    """Sidechains are linked only while they are in use, each one to its own device."""
+    duck, opens = SIDECHAINS["compressor"][0], SIDECHAINS["gate"][0]
+    ours = lambda device: [x for x in s.graph().targets_of(device) if x.startswith(("ee_", "easyeffects"))]
+    with t.session() as s:
+        s.add_device("key")
+        s.add_device("other")
+        begin(s, {"two": [("compressor#0", duck), ("gate#0", opens)], "one": [("compressor#0", duck)],
+                  "none": [("equalizer#0", BOOST)]}, load="two")
+        s.set_property("compressor#0", "sidechainInputDevice", "key")
+        s.set_property("gate#0", "sidechainInputDevice", "other")
+        wait_for("both sidechains", lambda: ours("key") and ours("other"))
+
+        # The gate listens to a silent device. So it stays closed no matter what the other device plays.
+        out = s.capture(audio.padded(audio.stereo(audio.tone(440, 2, -20))),
+                        during=lambda: s.play(audio.stereo(audio.tone(440, 3, -6)), target="key", name="key_player"))
+        level = audio.rms_db(out[len(out) // 3:len(out) // 2])
+        check(level < -55, f"the gate was opened by the device of the compressor: {level:.0f} dB")
+
+        s.load_preset("one")
+        wait_for("the sidechain of the gate to be released", lambda: not ours("other"))
+        change = key_effect(s)
+        check(change < -10, f"the remaining sidechain does not work: {change:.1f} dB")
+
+        s.command("--bypass", "1")
+        wait_for("bypass to release the sidechain", lambda: not ours("key"))
+        s.command("--bypass", "2")
+        wait_for("the sidechain to return after bypass", lambda: ours("key"))
+
+        s.set_property("compressor#0", "sidechainType", 0)
+        wait_for("the internal sidechain to release the device", lambda: not ours("key"))
+        s.set_property("compressor#0", "sidechainType", 2)
+        wait_for("the sidechain to return", lambda: ours("key"))
+        change = key_effect(s)
+        check(change < -10, f"the sidechain does not work after linking it again: {change:.1f} dB")
+
+        s.load_preset("none")
+        wait_for("everything to be released", lambda: not ours("key") and not ours("other"))
+        s.stop()
+
+
+@test(cases=("stereo", "mono", "surround", "unknown"))
+def sidechain_players(t, name):
+    """Players are linked to the inputs meant for them and never to a sidechain."""
+    kind = name.split(".")[1]
+    channels = {"stereo": 2, "mono": 1, "surround": 6, "unknown": 2}[kind]
+    options = ("--channel-map", "AUX0,AUX1") if kind == "unknown" else ()
+    with t.session() as s:
+        s.add_device("key")
+        begin(s, {"p": [("compressor#0", SIDECHAINS["compressor"][0])]}, load="p")
+        s.set_property("compressor#0", "sidechainInputDevice", "key")
+        wait_for("the sidechain to be linked", lambda: s.graph().targets_of("key"))
+        signal = np.tile(audio.tone(440, 6, -20)[:, None], (1, channels))
+        player = s.play(signal, options=options)
+        links = wait_for("the player to be linked",
+                         lambda: [x for x in s.graph().port_links if x[0] == "test_player"])
+        time.sleep(0.5)
+        links = [x for x in s.graph().port_links if x[0] == "test_player"]
+        check({x[3] for x in links} == {"playback_FL", "playback_FR"}, f"wrong links: {links}")
+        player.terminate()
+        s.stop()
+
+
+@test()
+def sidechain_while_playing(t, name):
+    """Turning a sidechain on and off does not interrupt the sound."""
+    with t.session() as s:
+        s.add_device("key")
+        begin(s, {"p": [("compressor#0", {**SIDECHAINS["compressor"][0], "sidechain": {"type": "Feed-forward"}})]},
+              load="p")
+        s.set_property("compressor#0", "sidechainInputDevice", "key")
+
+        def change():
+            time.sleep(2)
+            for value in (2, 0, 2, 0, 2):
+                s.set_property("compressor#0", "sidechainType", value)
+                time.sleep(0.6)
+
+        out = s.capture(audio.padded(audio.stereo(audio.tone(440, 7, -20))), during=change)
+        gaps = audio.gaps_ms(out)
+        t.note(f"gaps: {gaps}")
+        check(not gaps, f"the sound was interrupted: {gaps} ms")
+        s.stop()
+
+
+@test(cases=("output", "input"))
+def echo_canceller(t, name):
+    """What the speakers play is removed from the signal."""
+    kind = name.split(".")[1]
+    off = {"enable": False}
+    effects = [("delay#0", {"mode-l": "Time", "mode-r": "Time", "time-l": 80.0, "time-r": 80.0, "dry-l": -80.01,
+                            "dry-r": -80.01, "wet-l": 0.0, "wet-r": 0.0}),
+               ("echo_canceller#0", {"echo-canceller": {"enable": True, "automatic-gain-control": False},
+                                     "noise-suppression": off, "high-pass": off})]
+    with t.session() as s:
+        s.add_device("speakers")
+        s.add_device("mic", "Audio/Source/Virtual")
+        s.add_device("voice")
+        s.set_default("source", "mic")
+        s.write_preset("p", effects, kind)
+        s.write_settings(StreamOutputs={**OUTPUT, "linkToVirtualSource": kind == "output"},
+                         EffectsPipelines={"enableInputPipeline": kind == "input"})
+        s.start()
+        s.load_preset("p", kind)
+        # The same sound goes to the speakers and, as an echo, to the signal being processed
+        entry = f"{SINK}:playback_" if kind == "output" else "mic:input_"
+        for c in ("FL", "FR"):
+            s.run("pw-link", f"voice:monitor_{c}", f"speakers:playback_{c}")
+            s.run("pw-link", f"voice:monitor_{c}", entry + c)
+        signal = audio.rich(12) * 0.3
+        with s.record(SOURCE, monitor=False) as r:
+            if kind == "input":
+                wait_for("the microphone to be processed", lambda: s.graph().reaches("mic", SOURCE))
+            s.play(signal, target="voice", wait=True)
+        out = audio.trim(r.samples)
+        check(len(out) > 8 * audio.RATE, "the processed signal is silent")
+        level = lambda x: audio.rms_db(x[7 * audio.RATE:10 * audio.RATE])
+        change = level(r.samples[len(r.samples) - len(signal):]) - level(signal)
+        t.note(f"echo {change:.1f} dB")
+        check(change < -15, f"the echo changed only by {change:.1f} dB")
+        s.stop()
+
+
 # Interface
 
 
