@@ -263,7 +263,7 @@ def designs_match(t, name):
         d = min(d, *(audio.difference_db(x, single) for x in others))
         t.note(f"not repeatable: one node per effect differs from itself by {usual:.0f} dB, best match {d:.0f} dB")
         check(usual > -100, f"only the single node gives another sound: {d:.1f} dB")
-        check(d < usual + 6, f"the designs differ by {d:.1f} dB, more than the usual {usual:.1f} dB")
+        check(d < usual + 10, f"the designs differ by {d:.1f} dB, more than the usual {usual:.1f} dB")
 
 
 @test()

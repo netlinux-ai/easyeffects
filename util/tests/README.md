@@ -101,10 +101,11 @@ not crash:
 
     cmake -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZER=ON
     cmake --build build-asan
-    util/tests/integration/run.py --binary build-asan/src/easyeffects -j 2 --retries 1
+    util/tests/integration/run.py --binary build-asan/src/easyeffects -j 2 --retries 3
 
 That build is slow. If the machine cannot keep up, PipeWire loses audio blocks
-and a comparison fails. That is what `--retries` is for: the report always says
+and a comparison fails. `passthrough` loses a block in about half of its runs,
+usually when the sound starts. That is what `--retries` is for: the report always says
 when a test needed more than one attempt and why the first one failed. Do not
 use it with normal builds.
 
