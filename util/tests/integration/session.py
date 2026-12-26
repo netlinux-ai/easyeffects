@@ -294,7 +294,8 @@ class Session:
         self.check_alive()
 
     def missing_plugin(self):
-        return bool(re.search(r"is not installed|Could not find the plugin", self.log()))
+        # DeepFilterNet has a second model that is optional
+        return bool(re.search(r"(?<!libdpdfnet_ladspa) is not installed|Could not find the plugin", self.log()))
 
     def stop(self):
         """Quit, and check that it was clean."""
