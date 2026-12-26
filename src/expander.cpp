@@ -101,6 +101,8 @@ Expander::Expander(const std::string& tag, pw::Manager* pipe_manager, PipelineTy
 }
 
 Expander::~Expander() {
+  stop_worker();
+
   if (connected_to_pw) {
     disconnect_from_pw();
   }
