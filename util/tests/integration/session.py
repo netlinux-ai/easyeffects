@@ -97,6 +97,7 @@ class Session:
             PULSE_SERVER=f"unix:{self.root}/run/none",
             DBUS_SESSION_BUS_ADDRESS=f"unix:path={self.root}/run/bus",
             LIBGL_ALWAYS_SOFTWARE="1",
+            QT_FORCE_STDERR_LOGGING="1",  # some builds of Qt send the log to the system journal
             EE_SINGLE_NODE="1" if mode == "single" else "0",
             ASAN_OPTIONS=f"detect_leaks=0:new_delete_type_mismatch=0:log_path={self.artifacts}/asan",
         )

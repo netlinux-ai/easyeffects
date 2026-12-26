@@ -238,7 +238,12 @@ def main():
         sys.exit("run the prepare action first")
     if a.action == "integration":
         with Machine(image, folder / "integration", key, processors=6, memory=6144) as m:
-            r = m.ssh("source/util/tests/integration/run.py --binary /usr/bin/easyeffects --workdir ~/w --artifacts ~/r "
+            # The tests of this folder, that may be newer than the ones in the image
+            tests = Path(__file__).parent.parent / "integration"
+            m.ssh("mkdir -p tests")
+            for f in tests.glob("*.py"):
+                m.copy(f, f"tests/{f.name}")
+            r = m.ssh("python3 tests/run.py --binary /usr/bin/easyeffects --workdir ~/w --artifacts ~/r "
                       + " ".join(f"'{x}'" for x in others) + " 2>&1", ok=False, timeout=3000)
             m.ssh("tar -czf r.tar.gz r", ok=False)
             m.fetch("r.tar.gz", folder / "integration/results.tar.gz")
