@@ -626,7 +626,7 @@ SIDECHAINS = {
     "multiband_gate": (every_band(**{"curve-threshold": -20.0, "reduction": -40.0, "sidechain-type": "External"}),
                        False),
     "multiband_limiter": ({"sidechain-source": "External", "gain-boost": False, "threshold": -30.0,
-                           **every_band(**{"threshold": -30.0})}, True),
+                           **every_band(**{"threshold": -30.0, "gain-boost": False})}, True),
 }
 
 
@@ -637,8 +637,7 @@ def key_effect(s, device="key"):
     out = s.capture(audio.padded(audio.stereo(audio.tone(440, 4, -20))),
                     during=lambda: s.play(audio.stereo(key), target=device, name="key_player"))
     level = lambda a, b: audio.rms_db(out[int(a * audio.RATE):int(b * audio.RATE)])
-    # The recording starts a bit before the player. So find where the tone starts using the loudest settings:
-    # what matters is the level at the start, when the key is silent, against the level when it is loud.
+    # The recording starts a bit before the player. A closed gate still lets a bit of the tone through.
     start = np.flatnonzero(np.abs(out).max(1) > 2e-5)
     check(len(start), "no sound reached the output device")
     start = start[0] / audio.RATE
