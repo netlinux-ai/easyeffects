@@ -21,6 +21,7 @@ option(ENABLE_RNNOISE "Whether to use RRNNoise for noise cancellation" ON)
 option(ENABLE_LIBPORTAL "Use libportal. At this moment libportal is only used in Flatpak builds (requires libportal and libportal-qt6)" OFF)
 option(ENABLE_LIBCPP_WORKAROUNDS "Enabled Workarounds for systems that use libc++ instead of stdc++" OFF)
 option(ENABLE_SANITIZER "Enable the compiler's sanitizer" OFF)
+option(ENABLE_INTEGRATION_TESTS "Run the application in private audio sessions when testing. See util/tests/README.md" OFF)
 
 if(ENABLE_DEVEL)
     message(STATUS "Using development build mode with .Devel appended to the application ID.")
@@ -116,4 +117,14 @@ if(BUILD_TESTING)
     target_include_directories(plugin_labels_test PRIVATE src)
     target_link_libraries(plugin_labels_test PRIVATE PkgConfig::LIBNLOHMANNJSON)
     add_test(NAME plugin-labels COMMAND plugin_labels_test)
+
+    if(ENABLE_INTEGRATION_TESTS)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+        add_test(NAME integration
+                 COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/util/tests/integration/run.py
+                         --binary $<TARGET_FILE:easyeffects> --artifacts ${CMAKE_BINARY_DIR}/test-results)
+
+        set_tests_properties(integration PROPERTIES TIMEOUT 3600)
+    endif()
 endif()

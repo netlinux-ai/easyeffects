@@ -1,0 +1,699 @@
+"""The integration tests. Each one gets a Context, see run.py."""
+
+import random
+import re
+import subprocess
+import sys
+import time
+from collections import namedtuple
+from pathlib import Path
+
+import numpy as np
+
+import audio
+from session import SINK, SOURCE, Skip, check, wait_for
+
+Test = namedtuple("Test", "run modes gui cases")
+TESTS = {}
+BOTH = ("nodes", "single")
+
+
+def test(modes=BOTH, gui=False, cases=None):
+    def register(function):
+        TESTS[function.__name__] = Test(function, modes, gui, cases)
+        return function
+    return register
+
+
+def cases():
+    for function, t in TESTS.items():
+        for case in t.cases or [None]:
+            yield (f"{function}.{case}" if case else function), function, t.modes
+
+
+OUTPUT = {"outputDevice": "speakers", "useDefaultOutputDevice": False}
+NO_INPUT = {"enableInputPipeline": False}
+
+
+def begin(session, presets=None, load=None, **settings):
+    """Start with a virtual sound card called speakers."""
+    session.add_device("speakers")
+    for name, effects in (presets or {}).items():
+        session.write_preset(name, effects)
+    session.write_settings(**{"StreamOutputs": OUTPUT, "EffectsPipelines": NO_INPUT, **settings})
+    session.start()
+    if load:
+        session.load_preset(load)
+
+
+def bands(**gains):
+    """An equalizer channel. band=(frequency, gain)"""
+    return {f"band{i}": {"type": "Bell", "mode": "APO (DR)", "slope": "x1", "solo": False, "mute": False,
+                         "frequency": float(f), "gain": float(g), "q": 1.5, "width": 4.0}
+            for i, (f, g) in enumerate(gains.values())}
+
+
+def equalizer(**gains):
+    return {"mode": "IIR", "num-bands": len(gains), "split-channels": False, "left": bands(**gains),
+            "right": bands(**gains)}
+
+
+COMPRESSOR = {"threshold": -24.0, "ratio": 8.0, "attack": 10.0, "release": 80.0, "makeup": 0.0}
+BOOST = equalizer(low=(100, 15), high=(4000, 6))
+
+
+# Start and stop
+
+
+@test()
+def start_and_quit(t, name):
+    """Starts, creates only the devices it should, answers commands and quits."""
+    with t.session() as s:
+        begin(s)
+        ours = s.graph().ours()
+        expected = [SINK] if t.mode == "single" else [SINK, "ee_soe_output_level", "ee_soe_spectrum"]
+        check(ours == expected, f"unexpected nodes: {ours}")
+        for value in ("1", "2"):
+            s.command("--bypass", value)
+            wait_for(f"bypass to be reported as {value}", lambda: s.command("--bypass", "3").stdout.strip() == value, 5)
+        s.stop()
+        check(not s.graph().ours(), "nodes were left behind")
+
+
+@test()
+def second_instance(t, name):
+    """A second launch talks to the first one instead of starting again."""
+    with t.session() as s:
+        begin(s)
+        before = s.graph().ours()
+        s.command("--hide-window")
+        s.check_alive()
+        check(s.graph().ours() == before, "the second launch changed our nodes")
+        s.stop()
+
+
+@test()
+def settings_survive_restart(t, name):
+    """The pipeline and the last preset are there after a restart."""
+    with t.session() as s:
+        begin(s, {"mine": [("equalizer#0", BOOST), ("compressor#0", COMPRESSOR)]}, load="mine")
+        s.stop()
+        check(re.search(r"^plugins=equalizer#0,compressor#0$", s.read_settings(), re.M), "the pipeline was not saved")
+        s.start()
+        # The answer is empty when the application takes more than 0.5 s to reply
+        wait_for("the last preset", lambda: s.command("-a", "output").stdout.strip() == "mine", 5)
+        s.stop()
+
+
+# Sound. These have a known right answer, so they do not need a reference.
+
+
+@test()
+def passthrough(t, name):
+    """Without effects every sample arrives unchanged."""
+    with t.session() as s:
+        begin(s)
+        signal = audio.rich(3)
+        out = s.capture(audio.padded(signal))
+        d = audio.difference_db(audio.padded(signal), out)
+        t.note(f"difference {d:.0f} dB")
+        check(d < -120, f"the audio was changed: {d:.1f} dB")
+        s.stop()
+
+
+def measured(t, effect, parameters, signal):
+    with t.session() as s:
+        begin(s, {"p": [(f"{effect}#0", parameters)]}, load="p")
+        if s.missing_plugin():
+            raise Skip("the plugin is not installed")
+        out = s.capture(audio.padded(signal))
+        s.stop()
+    check(len(audio.trim(out)) > audio.RATE, "no sound reached the output device")
+    return out
+
+
+@test(cases=("gain", "equalizer", "delay", "filter", "limiter", "gate", "pitch", "convolver"))
+def known(t, name):
+    """An effect does what its controls say, measured on the output."""
+    kind = name.split(".")[1]
+    if kind == "gain":
+        signal = audio.stereo(audio.tone(1000, 2, -20))
+        change = audio.rms_db(audio.middle(measured(t, "equalizer", {**equalizer(a=(1000, 0)), "output-gain": -6.0},
+                                                    signal))) - audio.rms_db(audio.middle(signal))
+        t.note(f"-6 dB gave {change:.2f} dB")
+        check(abs(change + 6) < 0.05, f"expected -6 dB, got {change:.2f}")
+    elif kind == "equalizer":
+        for f, expected in ((1000, 9.0), (12000, 0.0)):
+            signal = audio.stereo(audio.tone(f, 2, -30))
+            change = audio.rms_db(audio.middle(measured(t, "equalizer", equalizer(a=(1000, 9)), signal)))
+            change -= audio.rms_db(audio.middle(signal))
+            t.note(f"{f} Hz {change:+.2f} dB")
+            check(abs(change - expected) < 0.3, f"at {f} Hz expected {expected} dB, got {change:.2f}")
+    elif kind == "delay":
+        signal = audio.rich(2)
+        signal[:, 1] = signal[:, 0]
+        out = measured(t, "delay", {"mode-l": "Time", "mode-r": "Time", "time-l": 0.0, "time-r": 10.0, "dry-l": -80.01,
+                                    "dry-r": -80.01, "wet-l": 0.0, "wet-r": 0.0}, signal)
+        ms = audio.lag(out[:, 1], out[:, 0]) * 1000 / audio.RATE
+        t.note(f"10 ms gave {ms:.2f} ms")
+        check(abs(ms - 10) < 0.05, f"expected 10 ms, got {ms:.2f}")
+    elif kind == "filter":
+        out = measured(t, "filter", {"type": "Low-pass", "mode": "RLC (BT)", "slope": "x2", "frequency": 500.0},
+                       audio.stereo(audio.tone(100, 2, -20) + audio.tone(8000, 2, -20)))
+        low, high = (audio.level_at(audio.middle(out)[:, 0], f) for f in (100, 8000))
+        t.note(f"100 Hz {low:.1f} dB, 8 kHz {high:.1f} dB")
+        check(abs(low + 20) < 1 and high < -60, f"it is not a low-pass filter: {low:.1f} dB, {high:.1f} dB")
+    elif kind == "limiter":
+        out = measured(t, "limiter", {"threshold": -12.0, "gain-boost": False, "alr": False},
+                       audio.stereo(audio.tone(440, 2, -2)))
+        peak = audio.peak_db(audio.middle(out))
+        t.note(f"peak {peak:.2f} dB")
+        check(-13 < peak < -11.9, f"the limit is -12 dB but the peak is {peak:.2f}")
+    elif kind == "gate":
+        quiet, loud = audio.tone(440, 1.5, -50), audio.tone(440, 1.5, -10)
+        out = audio.trim(measured(t, "gate", {"curve-threshold": -30.0, "reduction": -40.0},
+                                  audio.stereo(np.concatenate([loud, quiet, loud]))), 1e-2)
+        n = audio.RATE // 2
+        middle = len(out) // 2
+        level = audio.rms_db(out[middle - n // 2:middle + n // 2])
+        t.note(f"quiet part {level:.0f} dB")
+        check(level < -75, f"the gate did not close: {level:.1f} dB")
+        check(audio.rms_db(out[n // 2:n]) > -14, "the gate is closed in the loud part")
+    elif kind == "pitch":
+        out = measured(t, "pitch", {"semitones": 12.0, "dry": -80.01, "wet": 0.0}, audio.stereo(audio.tone(440, 3)))
+        f = audio.frequency(audio.middle(out)[:, 0])
+        t.note(f"440 Hz became {f:.0f} Hz")
+        check(abs(f - 880) < 9, f"expected 880 Hz, got {f:.1f}")
+    elif kind == "convolver":
+        with t.session() as s:
+            impulse = np.zeros((2400, 2))
+            impulse[0] = 0.5
+            impulse[1200] = 0.25
+            s.write_impulse("echo", impulse)
+            begin(s, {"p": [("convolver#0", {"kernel-name": "echo", "autogain": False, "ir-width": 100, "dry": -100.0,
+                                             "wet": 0.0})]}, load="p")
+            signal = audio.rich(2)
+            out = s.capture(audio.padded(signal))
+            s.stop()
+        x = audio.padded(signal)
+        expected = 0.5 * x
+        expected[1200:] += 0.25 * x[:-1200]
+        d = audio.difference_db(expected, out)
+        t.note(f"difference from the calculated result {d:.0f} dB")
+        check(d < -60, f"the convolution is wrong: {d:.1f} dB")
+
+
+EFFECTS = {
+    "autogain": {"target": -15.0}, "autotune": {}, "bass_enhancer": {"amount": 6.0}, "bass_loudness": {},
+    "compressor": COMPRESSOR, "crossfeed": {"fcut": 700, "feed": 6.0}, "crosstalk_canceller": {},
+    "crusher": {"bit-reduction": 6.0},
+    "crystalizer": {f"band{i}": {"intensity": 6.0, "mute": False, "bypass": False} for i in range(13)},
+    "deepfilternet": {}, "deesser": {"threshold": -30.0}, "delay": {"time-l": 3.0, "time-r": 7.0},
+    "equalizer": BOOST, "exciter": {"amount": 6.0}, "expander": {"threshold": -20.0, "ratio": 4.0},
+    "filter": {"frequency": 900.0, "type": "Low-pass", "slope": "x2"}, "gate": {"curve-threshold": -20.0},
+    "harmonizer": {}, "limiter": {"threshold": -12.0}, "loudness": {"volume": -12.0}, "maximizer": {"threshold": -12.0},
+    "midside_equalizer": {**{k: v for k, v in BOOST.items() if k not in ("left", "right")}, "mid": BOOST["left"],
+                          "side": BOOST["right"]},
+    "multiband_compressor": {f"band{i}": {"attack-threshold": -30.0, "ratio": 8.0} for i in range(8)},
+    "multiband_gate": {f"band{i}": {"curve-threshold": -25.0, "reduction": -40.0} for i in range(8)},
+    "multiband_limiter": {f"band{i}": {"threshold": -30.0} for i in range(8)}, "pitch": {"semitones": 3.0},
+    "reverb": {"amount": 0.0}, "rnnoise": {}, "speex": {"enable-denoise": True}, "stereo_tools": {"stereo-base": 0.5},
+    "voice_suppressor": {},
+}
+
+
+@test(modes=("single",), cases=tuple(EFFECTS))
+def designs_match(t, name):
+    """The single node gives the same samples as one node per effect."""
+    effect = name.split(".")[1]
+    signal = audio.padded(audio.rich(3))
+
+    def result(mode):
+        with t.session(mode) as s:
+            begin(s, {"p": [(f"{effect}#0", EFFECTS[effect])]}, load="p")
+            if s.missing_plugin():
+                raise Skip("the plugin is not installed")
+            out = s.capture(signal)
+            s.stop()
+        return out
+
+    nodes, single = result("nodes"), result("single")
+    changed = audio.difference_db(signal, nodes)
+    d = audio.difference_db(nodes, single)
+    t.note(f"changes the sound by {changed:.0f} dB, designs differ by {d:.0f} dB")
+    check(changed > -100, "the effect did not change the sound, so this comparison proves nothing")
+    if d > -100:
+        # Some effects do not repeat themselves. For example when they have an
+        # oscillator that is always running. The designs must not differ more
+        # than two runs of the same one.
+        others = [result("nodes") for _ in range(3)]
+        usual = max(audio.difference_db(nodes, x) for x in others)
+        d = min(d, *(audio.difference_db(x, single) for x in others))
+        t.note(f"not repeatable: one node per effect differs from itself by {usual:.0f} dB, best match {d:.0f} dB")
+        check(usual > -100, f"only the single node gives another sound: {d:.1f} dB")
+        check(d < usual + 6, f"the designs differ by {d:.1f} dB, more than the usual {usual:.1f} dB")
+
+
+@test()
+def order(t, name):
+    """Effects run in series and in the order chosen by the user."""
+    eq, comp = ("equalizer#0", BOOST), ("compressor#0", COMPRESSOR)
+    signal = audio.padded(audio.rich(3))
+    with t.session() as s:
+        begin(s, {"a": [eq, comp], "b": [comp, eq]}, load="a")
+        first = s.capture(signal)
+        s.load_preset("b")
+        second = s.capture(signal)
+        s.load_preset("a")
+        again = s.capture(signal)
+        s.stop()
+    different, same = audio.difference_db(first, second), audio.difference_db(first, again)
+    t.note(f"other order {different:.0f} dB, same order {same:.0f} dB")
+    check(different > -30, "changing the order did not change the sound")
+    check(same < -100, f"going back to the first order gives another sound: {same:.1f} dB")
+
+
+@test()
+def repeated_effect(t, name):
+    """The same effect can be used more than once."""
+    half = {**equalizer(a=(1000, 0)), "output-gain": -3.0}
+    signal = audio.stereo(audio.tone(1000, 2, -20))
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", half), ("equalizer#1", half)]}, load="p")
+        out = s.capture(audio.padded(signal))
+        s.stop()
+    change = audio.rms_db(audio.middle(out)) - audio.rms_db(audio.middle(signal))
+    t.note(f"{change:.2f} dB")
+    check(abs(change + 6) < 0.05, f"two times -3 dB gave {change:.2f} dB")
+
+
+# Changes while there is sound
+
+
+@test()
+def reorder_while_playing(t, name):
+    """Changing the pipeline does not stop the sound."""
+    eq, comp = ("equalizer#0", BOOST), ("compressor#0", COMPRESSOR)
+    limit = 5 if t.mode == "single" else 250
+    with t.session() as s:
+        begin(s, {"a": [eq, comp], "b": [comp, eq]}, load="a")
+
+        def change():
+            time.sleep(2)
+            s.load_preset("b")
+
+        out = s.capture(audio.padded(audio.stereo(audio.tone(440, 6))), during=change)
+        s.stop()
+    gaps = audio.gaps_ms(out)
+    t.note(f"gaps {gaps} ms")
+    check(max(gaps, default=0) <= limit, f"silence of {max(gaps, default=0)} ms, the limit is {limit}")
+    check(len(audio.trim(out)) > 5.5 * audio.RATE, "the sound did not continue until the end")
+
+
+@test()
+def bypass_while_playing(t, name):
+    """Global bypass removes the effects, and they come back."""
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", {**equalizer(a=(440, 0)), "output-gain": -12.0})]}, load="p")
+
+        def change():
+            time.sleep(3)
+            s.command("--bypass", "1")
+            time.sleep(2.5)
+            s.command("--bypass", "2")
+
+        out = audio.trim(s.capture(audio.padded(audio.stereo(audio.tone(440, 8, -12))), during=change))
+        s.stop()
+    second = audio.RATE
+    levels = [audio.rms_db(out[int(a * second):int((a + 0.5) * second)]) for a in (0.8, 4, 7.2)]
+    t.note("levels " + ", ".join(f"{x:.1f}" for x in levels) + " dB")
+    check(abs(levels[1] - levels[0] - 12) < 0.3, f"bypass did not remove the effect: {levels}")
+    check(abs(levels[2] - levels[0]) < 0.3, f"the effect did not come back: {levels}")
+
+
+@test()
+def random_changes(t, name):
+    """Many random pipeline changes while playing. No crash, and the right
+    sound at the end. Repeat a failure with the same --seed."""
+    rng = random.Random(t.seed)
+    available = ["autogain", "compressor", "convolver", "crossfeed", "crosstalk_canceller", "crystalizer", "delay",
+                 "equalizer", "expander", "filter", "gate", "limiter", "level_meter", "maximizer", "pitch", "rnnoise",
+                 "speex", "voice_suppressor"]
+    presets = {}
+    for n in range(12):
+        chosen = rng.sample(available, rng.randint(0, 6))
+        presets[f"r{n}"] = [(f"{e}#0", EFFECTS.get(e, {})) for e in chosen]
+    presets["last"] = [("equalizer#0", BOOST), ("compressor#0", COMPRESSOR)]
+    signal = audio.padded(audio.rich(3))
+    with t.session() as s:
+        begin(s, presets, load="last")
+        reference = s.capture(signal)
+        player = s.play(audio.padded(np.tile(audio.rich(3), (12, 1))))
+        steps = 0
+        while player.poll() is None and steps < 40:
+            action = rng.random()
+            if action < 0.8:
+                s.command("-l", f"r{rng.randrange(12)}")
+            elif action < 0.9:
+                s.command("--bypass", rng.choice("12"))
+            else:
+                s.set_clock(force_quantum=rng.choice((0, 256, 512, 2048)))
+            time.sleep(rng.uniform(0.05, 0.8))
+            s.check_alive()
+            steps += 1
+        player.terminate()
+        s.set_clock(force_quantum=0)
+        s.command("--bypass", "2")
+        s.load_preset("last")
+        time.sleep(1)
+        d = audio.difference_db(reference, s.capture(signal))
+        s.stop()
+    t.note(f"{steps} changes, seed {t.seed}, final sound differs by {d:.0f} dB")
+    check(d < -60, f"after the changes the same preset gives another sound: {d:.1f} dB")
+
+
+@test(cases=("voice_suppressor", "expander", "level_meter"))
+def remove_in_use(t, name):
+    """An effect can be removed while it is processing audio. Its worker thread
+    has to be stopped before its memory is released."""
+    effect = name.split(".")[1]
+    with t.session() as s:
+        begin(s, {"with": [(f"{effect}#0", {})], "without": [("maximizer#0", {"threshold": -12.0})]}, load="without")
+        player = s.play(np.tile(audio.rich(3), (7, 1)))
+        time.sleep(1)
+        for _ in range(8):
+            s.command("-l", "with")
+            time.sleep(1.0)
+            s.command("-l", "without")
+            time.sleep(0.5)
+            s.check_alive()
+        player.terminate()
+        s.stop()
+
+
+# Formats
+
+
+@test(cases=("44100", "48000", "96000"))
+def source_rate(t, name):
+    """The pitch is right whatever the sampling rate of the player is."""
+    rate = int(name.split(".")[1])
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", equalizer(a=(100, 0)))]}, load="p")
+        out = s.capture(audio.stereo(audio.tone(997, 3, rate=rate)), rate=rate)
+        s.stop()
+    f = audio.frequency(audio.middle(out)[:, 0])
+    t.note(f"{f:.1f} Hz")
+    check(abs(f - 997) < 1, f"997 Hz became {f:.1f} Hz")
+
+
+@test()
+def clock_changes_while_playing(t, name):
+    """The block size and the sampling rate can change during playback."""
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", BOOST), ("compressor#0", COMPRESSOR)]}, load="p")
+
+        def change():
+            time.sleep(1.5)
+            for values in ({"force_quantum": 256}, {"force_rate": 44100}, {"force_quantum": 2048}, {"force_rate": 0},
+                           {"force_quantum": 0}):
+                s.set_clock(**values)
+                time.sleep(1.2)
+
+        out = s.capture(audio.padded(audio.stereo(audio.tone(440, 9))), during=change)
+        s.stop()
+    gaps = audio.gaps_ms(out)
+    t.note(f"gaps {gaps} ms")
+    check(max(gaps, default=0) < 250, f"silence of {max(gaps, default=0)} ms")
+    f = audio.frequency(audio.trim(out)[-2 * audio.RATE:, 0])
+    check(abs(f - 440) < 1, f"wrong pitch after the changes: {f:.1f} Hz")
+
+
+# Devices
+
+
+@test()
+def device_disappears(t, name):
+    """The output device in use is removed and comes back, as an USB one does."""
+    with t.session() as s:
+        s.add_device("other")
+        begin(s, {"p": [("equalizer#0", {**equalizer(a=(440, 0)), "output-gain": -12.0})]}, load="p")
+        signal = audio.stereo(audio.tone(440, 2))
+        player = s.play(np.tile(signal, (15, 1)))
+        wait_for("sound", lambda: s.graph().reaches(SINK, "speakers"))
+        s.remove_device("speakers")
+        time.sleep(2)
+        s.check_alive()
+        s.add_device("speakers")
+        wait_for("the pipeline to be linked again", lambda: s.graph().reaches(SINK, "speakers"), 15)
+        player.terminate()
+        time.sleep(1)
+        out = audio.trim(s.capture(audio.padded(signal)))
+        s.stop()
+    # Only the end, because the recording can begin with the last block of the previous stream
+    out = out[-int(1.3 * audio.RATE):-int(0.3 * audio.RATE)]
+    change = audio.rms_db(out) - audio.rms_db(audio.middle(signal))
+    t.note(f"{change:.1f} dB after coming back")
+    check(abs(change + 12) < 0.3, f"the effects are not applied after the device is back: {change:.1f} dB")
+
+
+@test()
+def default_device_changes(t, name):
+    """When following the default device the sound moves to the new one."""
+    with t.session() as s:
+        s.add_device("headphones")
+        begin(s, StreamOutputs={"useDefaultOutputDevice": True})
+        s.set_default("sink", "speakers")
+        player = s.play(np.tile(audio.stereo(audio.tone(440, 2)), (10, 1)))
+        wait_for("sound in the first device", lambda: s.graph().reaches(SINK, "speakers"))
+        s.set_default("sink", "headphones")
+        wait_for("sound in the new device", lambda: s.graph().reaches(SINK, "headphones"))
+        check(not s.graph().reaches(SINK, "speakers"), "the old device still gets sound")
+        check(s.graph().targets_of("test_player") == [SINK], "the player was moved away from Easy Effects")
+        player.terminate()
+        s.stop()
+
+
+@test()
+def idle(t, name):
+    """Devices can sleep when nothing plays, and old audio is not repeated."""
+    with t.session() as s:
+        begin(s, {"p": [("delay#0", {"time-l": 400.0, "time-r": 400.0, "wet-l": 0.0, "wet-r": 0.0, "dry-l": -80.01,
+                                     "dry-r": -80.01})]},
+              load="p", EffectsPipelines={**NO_INPUT, "outputInactivityTimeout": 1})
+        s.capture(audio.stereo(audio.tone(440, 1.5)))
+        wait_for("the sound card to sleep", lambda: s.graph().node("speakers")["state"] == "suspended", 25)
+        out = s.capture(audio.stereo(audio.tone(1500, 2)))
+        s.stop()
+    sound = audio.trim(out)
+    old = sound[:audio.RATE // 4]
+    f = audio.frequency(old[:, 0])
+    t.note(f"first sound after resuming: {f:.0f} Hz")
+    check(abs(f - 1500) < 10, f"old audio at {f:.0f} Hz was played after resuming")
+
+
+@test()
+def pipewire_restart(t, name):
+    """The sound server is restarted. Easy Effects may end, but must not crash
+    or hang, and must work when it is started again."""
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", BOOST)]}, load="p")
+        s.wireplumber.terminate()
+        s.pipewire.terminate()
+        s.pipewire.wait(5)
+        time.sleep(2)
+        code = s.app.poll()
+        t.note("it ended by itself" if code is not None else "it kept running")
+        check(code is None or code >= 0, f"it crashed with signal {-(code or 0)}")
+        if code is None:
+            s.command("-q", check=False)
+            try:
+                s.app.wait(15)
+            except subprocess.TimeoutExpired:
+                check(False, "it does not quit after the sound server is gone")
+            check(s.app.returncode >= 0, f"it crashed with signal {-s.app.returncode} when quitting")
+        s.start_pipewire()
+        s.add_device("speakers")
+        s.start()
+        check(audio.rms_db(s.capture(audio.stereo(audio.tone(440, 2)))) > -40, "no sound after the restart")
+        s.stop()
+
+
+# Input
+
+
+def begin_input(s, enabled, **more):
+    s.add_device("speakers")
+    s.add_device("mic", "Audio/Source/Virtual")
+    s.set_default("source", "mic")
+    s.write_settings(StreamOutputs=OUTPUT, StreamInputs={"plugins": "equalizer#0", **more},
+                     EffectsPipelines={"enableInputPipeline": enabled})
+    s.start()
+
+
+@test()
+def input_enabled(t, name):
+    """A recording application gets the processed microphone."""
+    with t.session() as s:
+        begin_input(s, True)
+        with s.record("mic", monitor=False):
+            wait_for("the recorder to use our source",
+                     lambda: s.graph().sources_of("test_recorder") == [SOURCE])
+            wait_for("the microphone to be processed", lambda: s.graph().reaches("mic", SOURCE))
+        s.stop()
+
+
+@test()
+def input_disabled(t, name):
+    """With the input pipeline disabled nothing of ours reads a microphone."""
+    with t.session() as s:
+        begin_input(s, False)
+
+        def untouched(when):
+            g = s.graph()
+            ours = [n for n in g.targets_of("mic") if n != "test_recorder"]
+            check(not ours, f"{when}: {ours} are reading the microphone")
+            check(SOURCE not in g.nodes, f"{when}: the virtual source exists but it is not needed")
+
+        untouched("at startup")
+        with s.record("mic", monitor=False):
+            check(s.graph().sources_of("test_recorder") == ["mic"], "the recorder was moved")
+            untouched("while recording")
+            s.command("--bypass", "1")
+            s.command("--bypass", "2")
+            time.sleep(1.5)
+            untouched("after changing bypass")
+            s.command("--microphone-monitoring", "1")
+            time.sleep(1.5)
+            untouched("with monitoring enabled")
+        s.add_device("mic2", "Audio/Source/Virtual")
+        s.set_default("source", "mic2")
+        time.sleep(1.5)
+        check(not s.graph().targets_of("mic2"), "the new microphone is being read")
+        s.stop()
+
+
+@test()
+def audio_sharing(t, name):
+    """Sharing the desktop audio creates the virtual source only while it is on."""
+    with t.session() as s:
+        begin(s)
+        player = s.play(np.tile(audio.stereo(audio.tone(440, 2)), (12, 1)))
+        wait_for("the player", lambda: s.graph().targets_of("test_player") == [SINK])
+        for _ in range(2):
+            s.command("--audio-sharing", "1")
+            wait_for("the virtual source", lambda: s.graph().reaches(SINK, SOURCE))
+            with s.record(SOURCE, monitor=False) as r:
+                time.sleep(1.5)
+            check(audio.rms_db(r.samples) > -30, "the shared audio is silent")
+            s.command("--audio-sharing", "2")
+            wait_for("the virtual source to be removed", lambda: SOURCE not in s.graph().nodes)
+            check(s.graph().targets_of("test_player") == [SINK], "the player was disconnected")
+        player.terminate()
+        s.stop()
+
+
+# Interface
+
+
+class Interface:
+    """Finds controls through the accessibility tree and clicks them."""
+
+    def __init__(self, session):
+        try:
+            import gi  # noqa: F401
+        except ImportError:
+            raise Skip("python3-gi is not installed") from None
+        self.session = session
+
+    def _call(self, *arguments):
+        r = subprocess.run([sys.executable, str(Path(__file__).parent / "interface.py"), *arguments],
+                           env=self.session.env, capture_output=True, text=True, timeout=30)
+        check(r.returncode == 0, f"{' '.join(arguments)}: {r.stderr.strip()[-600:]}")
+        return r.stdout.splitlines()
+
+    def names(self):
+        return self._call("list")
+
+    def click(self, name, wait=1.0):
+        self._call("click", name)
+        time.sleep(wait)
+
+
+@test(gui=True)
+def pages(t, name):
+    """Every main page opens without errors."""
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", BOOST), ("compressor#0", COMPRESSOR)]}, load="p",
+              EffectsPipelines={"enableInputPipeline": True})
+        ui = Interface(s)
+        for page in ("Output", "Input", "Players", "Recorders"):
+            ui.click(page)
+            s.check_log()
+        ui.click("Output")
+        names = ui.names()
+        for text in ("Equalizer", "Compressor"):
+            check(any(text in n for n in names), f"{text} is not shown in the output page")
+        s.stop()
+
+
+@test(gui=True)
+def input_switch(t, name):
+    """The preference releases the microphone at once, and gets it back."""
+    with t.session() as s:
+        begin_input(s, True)
+        ui = Interface(s)
+        with s.record("mic", monitor=False):
+            wait_for("processing", lambda: s.graph().sources_of("test_recorder") == [SOURCE])
+            ui.click("More Actions")
+            ui.click("Preferences", 2.5)
+            ui.click("Audio")
+            ui.click("Enable input processing")
+            wait_for("the recorder to go back to the microphone",
+                     lambda: s.graph().sources_of("test_recorder") == ["mic"])
+            check(s.graph().targets_of("mic") == ["test_recorder"], "something still reads the microphone")
+            ui.click("Enable input processing")
+            wait_for("processing again", lambda: s.graph().sources_of("test_recorder") == [SOURCE])
+        s.stop()
+
+
+# The harness itself
+
+
+@test(modes=("nodes",), cases=("sample", "gap", "crash", "hang", "log"))
+def self_check(t, name):
+    """The checks can fail. Each defect made on purpose has to be found."""
+    from session import Failure
+
+    kind = name.split(".")[1]
+    signal = audio.rich(2)
+    if kind == "sample":
+        wrong = signal.copy()
+        wrong[audio.RATE, 0] += 0.01
+        d = audio.difference_db(signal, wrong)
+        check(audio.difference_db(signal, signal.copy()) == -240 and d > -100, f"one wrong sample gives {d:.0f} dB")
+        return
+    if kind == "gap":
+        tone = audio.stereo(audio.tone(440, 2))
+        check(audio.gaps_ms(tone) == [], "a gap was found in a clean tone")
+        tone[audio.RATE:audio.RATE + 480] = 0
+        check(audio.gaps_ms(tone) == [10.0], f"a gap of 10 ms was measured as {audio.gaps_ms(tone)}")
+        return
+    with t.session() as s:
+        begin(s)
+        if kind == "crash":
+            s.app.kill()
+            s.app.wait()
+        elif kind == "hang":
+            s.app.send_signal(19)  # SIGSTOP
+        elif kind == "log":
+            with open(s.artifacts / "easyeffects.log", "a") as f:
+                f.write("qrc:/Main.qml:1: TypeError: made on purpose\n")
+        try:
+            s.stop()
+        except (Failure, subprocess.TimeoutExpired):
+            return
+        finally:
+            if s.app.poll() is None:
+                s.app.send_signal(18)  # SIGCONT
+    check(False, f"the harness did not notice: {kind}")
