@@ -642,6 +642,35 @@ def ready_quickly(t, name):
             s.stop()
 
 
+@test()
+def other_streams_survive(t, name):
+    """Unlinking the effects when nothing is playing does not touch the streams of other applications."""
+    rng = random.Random(t.seed)
+    rounds = 12
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", BOOST), ("limiter#0", {}), ("gate#0", {}), ("delay#0", {})]}, load="p",
+              EffectsPipelines={**NO_INPUT, "outputInactivityTimeout": 1})
+        lost = 0
+        for _ in range(rounds):
+            s.play(audio.stereo(audio.tone(440, 0.3, -20)), wait=True)
+            time.sleep(rng.uniform(0.75, 1.0))
+            names = [f"victim{i}" for i in range(6)]
+            # They connect while the effects are being unlinked
+            streams = []
+            for n in names:
+                streams.append(s.spawn(["pw-record", "--target", "speakers", "-P",
+                                        "{ node.name=%s stream.capture.sink=true }" % n, "/dev/null"], n))
+                time.sleep(0.05)
+            time.sleep(1.2)
+            g = s.graph()
+            lost += sum(n not in g.nodes or not g.sources_of(n) for n in names)
+            for p in streams:
+                p.kill()
+        t.note(f"{lost} of {rounds * 6} lost")
+        check(not lost, f"{lost} of {rounds * 6} recorders were disconnected")
+        s.stop()
+
+
 # Effects that listen to a second signal
 
 

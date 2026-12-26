@@ -112,6 +112,14 @@ class EffectsBase : public QObject {
   void deactivate_filters();
 
   /**
+   * Remove every link of our filters. It has to be called before disconnecting
+   * them from PipeWire. The identifiers of removed objects are used again right
+   * away. So destroying a link that is already gone can destroy an object of
+   * another application.
+   */
+  void remove_links();
+
+  /**
    * The session manager recreates the ports of a device when it is restarted or
    * when the device gets another format. The links to the old ports are lost and
    * nobody but us can make them again. The function repair is called when this

@@ -280,6 +280,31 @@ void EffectsBase::create_filters_if_necessary() {
   }
 }
 
+void EffectsBase::remove_links() {
+  pm->destroy_links(list_proxies);
+
+  list_proxies.clear();
+
+  // What is left was made by other programs, like the tools that show the graph
+
+  const auto is_ours = [this](const uint& node_id) {
+    if (node_id == SPA_ID_INVALID) {
+      return false;
+    }
+
+    return node_id == spectrum->get_node_id() || node_id == output_level->get_node_id() ||
+           std::ranges::any_of(plugins | std::views::values, [&](const auto& plugin) {
+             return plugin != nullptr && plugin->get_node_id() == node_id;
+           });
+  };
+
+  for (const auto& link : pm->get_links()) {
+    if (is_ours(link.input_node_id) || is_ours(link.output_node_id)) {
+      pm->destroy_object(static_cast<int>(link.id));
+    }
+  }
+}
+
 auto EffectsBase::links_were_lost() const -> bool {
   const auto device =
       pipeline_type == PipelineType::output ? DbStreamOutputs::outputDevice() : DbStreamInputs::inputDevice();

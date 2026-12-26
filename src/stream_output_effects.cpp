@@ -32,7 +32,6 @@
 #include <cstdlib>
 #include <format>
 #include <ranges>
-#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -507,19 +506,13 @@ void StreamOutputEffects::disconnect_filters() {
     }
   }
 
-  std::set<uint> link_id_list;
+  remove_links();
 
   const auto selected_plugins_list = DbMain::bypass() ? QStringList() : DbStreamOutputs::plugins();
 
   for (const auto& plugin : plugins | std::views::values) {
     if (plugin == nullptr) {
       continue;
-    }
-
-    for (const auto& link : pm->get_links()) {
-      if (link.input_node_id == plugin->get_node_id() || link.output_node_id == plugin->get_node_id()) {
-        link_id_list.insert(link.id);
-      }
     }
 
     if (plugin->connected_to_pw &&
@@ -531,21 +524,6 @@ void StreamOutputEffects::disconnect_filters() {
 
     plugin->clear_data();
   }
-
-  for (const auto& link : pm->get_links()) {
-    if (link.input_node_id == spectrum->get_node_id() || link.output_node_id == spectrum->get_node_id() ||
-        link.input_node_id == output_level->get_node_id() || link.output_node_id == output_level->get_node_id()) {
-      link_id_list.insert(link.id);
-    }
-  }
-
-  for (const auto& id : link_id_list) {
-    pm->destroy_object(static_cast<int>(id));
-  }
-
-  pm->destroy_links(list_proxies);
-
-  list_proxies.clear();
 
   remove_unused_filters();
 
