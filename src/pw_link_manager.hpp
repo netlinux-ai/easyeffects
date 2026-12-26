@@ -65,8 +65,7 @@ class LinkManager : public QObject {
   auto link_nodes(const uint& output_node_id,
                   const uint& input_node_id,
                   const bool& probe_link = false,
-                  const std::string& probe_name = "")
-      -> std::vector<pw_proxy*>;
+                  const std::string& probe_name = "") -> std::vector<pw_proxy*>;
 
   static void destroy_links(const std::vector<pw_proxy*>& list);
 
