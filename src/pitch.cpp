@@ -139,8 +139,7 @@ void Pitch::setup() {
          * interrupting the sound while waiting for the next block.
          */
 
-        latency_n_frames = static_cast<uint>(snd_touch->getSetting(SETTING_INITIAL_LATENCY) +
-                                             snd_touch->getSetting(SETTING_NOMINAL_OUTPUT_SEQUENCE));
+        latency_n_frames = static_cast<uint>(snd_touch->getSetting(SETTING_INITIAL_LATENCY));
 
         deque_out_L.assign(latency_n_frames, 0.0F);
         deque_out_R.assign(latency_n_frames, 0.0F);

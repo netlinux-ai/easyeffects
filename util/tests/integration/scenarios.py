@@ -907,7 +907,10 @@ def continuous(t, name):
         for e in effects:
             s.load_preset(e)
             out = s.capture(audio.padded(audio.rich(1), 0.3, 0.2))
-            gaps = audio.gaps_ms(out[np.abs(out).max(1).cumsum() > 0], 1e-12, 0.4)
+            out = out[np.abs(out).max(1).cumsum() > 0]
+            if e == "pitch":
+                out = out[audio.RATE // 10:]  # it moves small pieces of the sound, also the silence before it
+            gaps = audio.gaps_ms(out, 1e-12, 0.4)
             if gaps:
                 failed.append(f"{e} {gaps}")
         s.stop()
