@@ -635,7 +635,7 @@ def ready_quickly(t, name):
             start = time.monotonic()
             wait_for("its ports", lambda: len(s.graph().ports(SINK)) >= 4, 10, 0.02)
             seconds = time.monotonic() - start
-            t.note(f"{seconds:.2f} s {with if manager else without} WirePlumber")
+            t.note(f"{seconds:.2f} s {'with' if manager else 'without'} WirePlumber")
             check(seconds < (0.6 if manager else 5), f"the ports took {seconds:.1f} s")
             s.stop()
 
