@@ -194,16 +194,6 @@ void EchoCanceller::reset() {
 }
 
 void EchoCanceller::clear_data() {
-  if (lv2_wrapper == nullptr) {
-    return;
-  }
-
-  {
-    std::scoped_lock<std::mutex> lock(data_mutex);
-
-    lv2_wrapper->destroy_instance_locked();
-  }
-
   setup();
 }
 
@@ -218,8 +208,6 @@ void EchoCanceller::setup() {
   ready = false;
 
   notify_latency = true;
-
-  latency_n_frames = 0U;
 
   init_webrtc();
 }
@@ -269,35 +257,17 @@ void EchoCanceller::process(std::span<float>& left_in,
     buf_out_R.insert(buf_out_R.end(), near_R.begin(), near_R.end());
   }
 
-  if (buf_out_L.size() >= n_samples) {
-    util::copy_bulk(buf_out_L, left_out);
-    util::copy_bulk(buf_out_R, right_out);
-  } else {
-    const uint offset = n_samples - buf_out_L.size();
+  // init_webrtc makes sure that there are always enough samples
 
-    if (offset != latency_n_frames) {
-      latency_n_frames = offset;
-
-      notify_latency = true;
-    }
-
-    // Fill beginning with zeros
-    std::fill_n(left_out.begin(), offset, 0.0F);
-    std::fill_n(right_out.begin(), offset, 0.0F);
-
-    std::ranges::copy(buf_out_L, left_out.begin() + offset);
-    std::ranges::copy(buf_out_R, right_out.begin() + offset);
-
-    buf_out_L.clear();
-    buf_out_R.clear();
-  }
+  util::copy_bulk(buf_out_L, left_out);
+  util::copy_bulk(buf_out_R, right_out);
 
   if (output_gain != 1.0F) {
     apply_gain(left_out, right_out, output_gain);
   }
 
   if (notify_latency) {
-    const float latency_value = static_cast<float>(latency_n_frames) / static_cast<float>(rate);
+    latency_value = static_cast<float>(latency_n_frames) / static_cast<float>(rate);
 
     util::debug(std::format("{}{} latency: {} s", log_tag, name.toStdString(), latency_value));
 
@@ -329,8 +299,10 @@ void EchoCanceller::init_webrtc() {
   buf_near_R.clear();
   buf_far_L.clear();
   buf_far_R.clear();
-  buf_out_L.clear();
-  buf_out_R.clear();
+  latency_n_frames = util::block_latency(n_samples, blocksize);
+
+  buf_out_L.assign(latency_n_frames, 0.0F);
+  buf_out_R.assign(latency_n_frames, 0.0F);
 
   ap_builder = webrtc::AudioProcessingBuilder().Create();
 

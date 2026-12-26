@@ -31,6 +31,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <source_location>
 #include <span>
 #include <string>
@@ -275,6 +276,14 @@ void copy_bulk(std::vector<T>& input, std::span<T>& output) {
   std::move(input.begin() + output.size(), input.end(), input.begin());
 
   input.resize(input.size() - output.size());
+}
+
+/**
+ * How many samples have to be waiting in the output of an effect that works with
+ * blocks of its own size, so that it can always fill the ones of PipeWire.
+ */
+inline auto block_latency(const uint& n_samples, const uint& blocksize) -> uint {
+  return blocksize - std::gcd(n_samples, blocksize);
 }
 
 /**
