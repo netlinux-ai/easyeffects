@@ -231,6 +231,10 @@ class Manager : public QObject {
   void set_metadata_target_node(const uint& origin_id, const uint& target_id, const uint64_t& target_serial) const;
 
   void find_virtual_nodes();
+
+  // Whether the session manager offers what a sink is playing as the default source
+
+  bool default_source_is_monitor = false;
 };
 
 }  // namespace pw

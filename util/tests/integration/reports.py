@@ -598,6 +598,28 @@ def microphone_leak(t, name):
         s.stop()
 
 
+@test()
+def real_microphone(t, name):
+    """When the session manager gives the monitor of the speakers as the default source, a real microphone is used if
+    there is one, also when it arrives later. Issues 5147, 3733."""
+    with t.session() as s:
+        s.add_device("speakers")
+        s.write_settings(StreamOutputs=OUTPUT, StreamInputs={"useDefaultInputDevice": True},
+                         EffectsPipelines={"enableInputPipeline": True})
+        s.set_default("source", "speakers")
+        s.start()
+        with s.record(SOURCE, monitor=False):
+            for n in range(4):
+                time.sleep(0.5)
+                check(not s.graph().reaches("speakers", SOURCE), "the speakers are used as a microphone")
+                s.add_device("mic", "Audio/Source/Virtual")
+                check(s.default("source") == "speakers", "this was expected to be the default source")
+                wait_for("the microphone to be used", lambda: s.graph().reaches("mic", SOURCE), 5)
+                check(not s.graph().reaches("speakers", SOURCE), "the speakers are also used as a microphone")
+                s.remove_device("mic")
+        s.stop()
+
+
 @test(cases=("other_device", "moved_by_another_program", "recorder"))
 def chosen_destination(t, name):
     """Applications that ask for a device of their own, or that another program sends somewhere, are left alone.
