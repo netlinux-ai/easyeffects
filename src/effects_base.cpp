@@ -364,6 +364,20 @@ void EffectsBase::watch_links(std::function<void()> repair) {
   });
 }
 
+auto EffectsBase::reset_bypass_for_device(const pw::NodeInfo& device) const -> bool {
+  if (used_device == SPA_ID_INVALID || used_device == device.serial) {
+    return false;
+  }
+
+  if (!DbMain::bypass() || !DbMain::resetBypassOnDeviceChange()) {
+    return false;
+  }
+
+  DbMain::setBypass(false);
+
+  return true;
+}
+
 void EffectsBase::clear_old_sound_soon() {
   if (!has_old_sound) {
     return;

@@ -103,6 +103,18 @@ class EffectsBase : public QObject {
 
   uint device_neighbour = SPA_ID_INVALID;
 
+  // The last device that we were linked to
+
+  uint64_t used_device = SPA_ID_INVALID;
+
+  /**
+   * Turn the effects on when the device changes, if the user wants that. The
+   * devices that are found when we start are not a change (issue #4691). It
+   * returns true if the filters are going to be connected by the change of the
+   * global bypass.
+   */
+  auto reset_bypass_for_device(const pw::NodeInfo& device) const -> bool;
+
   EffectsBaseWorker* baseWorker;
 
   QThread workerThread;

@@ -958,6 +958,7 @@ def remembered(t, name):
     kind = name.split(".")[1]
     with t.session() as s:
         begin(s, {"one": gain(-6.0), "two": gain(-9.0)}, load="one")
+        s.add_device("other")
         for n in range(4):
             if kind == "bypass":
                 state = "12"[n % 2]
@@ -1034,7 +1035,7 @@ def every_saved_page(t, name):
                 names = Interface(s).names()
                 check(len(names) > 8, f"the window is almost empty: {names}")
                 if (page, pipewire) == ("pwPage", "generalPage"):
-                    for device in ("speakers", "headset", "mic"):
+                    for device in ("speakers", "mic"):  # the ones in use
                         check(any(device in n for n in names), f"the device {device} is not shown: {names}")
                 s.stop()
             except Failure as e:

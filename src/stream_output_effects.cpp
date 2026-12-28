@@ -54,9 +54,7 @@ StreamOutputEffects::StreamOutputEffects(pw::Manager* pipe_manager) : EffectsBas
       pm, &pw::Manager::sinkAdded, this,
       [&](pw::NodeInfo node) {
         if (node.name == DbStreamOutputs::outputDevice()) {
-          if (DbMain::bypass() && DbMain::resetBypassOnDeviceChange()) {
-            DbMain::setBypass(false);
-
+          if (reset_bypass_for_device(node)) {
             return;  // filter connected through update_bypass_state
           }
 
@@ -88,9 +86,7 @@ StreamOutputEffects::StreamOutputEffects(pw::Manager* pipe_manager) : EffectsBas
         }
 
         if (auto node = pm->model_nodes.get_node_by_name(name); node.serial != SPA_ID_INVALID) {
-          if (DbMain::bypass() && DbMain::resetBypassOnDeviceChange()) {
-            DbMain::setBypass(false);
-
+          if (reset_bypass_for_device(node)) {
             return;  // filter connected through update_bypass_state
           }
 
@@ -355,6 +351,8 @@ void StreamOutputEffects::connect_filters() {
 
     filtersLinked = true;
 
+    used_device = output_device.serial;
+
     Q_EMIT filtersLinkedChanged();
 
     return;
@@ -473,6 +471,8 @@ void StreamOutputEffects::connect_filters() {
    */
 
   filtersLinked = true;
+
+  used_device = output_device.serial;
 
   Q_EMIT filtersLinkedChanged();
 }

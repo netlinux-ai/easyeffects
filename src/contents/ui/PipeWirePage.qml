@@ -119,7 +119,23 @@ Kirigami.Page {
                     generalFormCard.updateInputDevComboSelection();
                 }
 
+                function onRowsInserted() {
+                    generalFormCard.updateInputDevComboSelection();
+                }
+
+                function onRowsRemoved() {
+                    generalFormCard.updateInputDevComboSelection();
+                }
+
                 target: ModelNodes.sourceDevices
+            }
+
+            Connections {
+                function onDefaultInputDeviceNameChanged() {
+                    generalFormCard.updateInputDevComboSelection();
+                }
+
+                target: PwManager
             }
 
             Connections {
@@ -127,7 +143,23 @@ Kirigami.Page {
                     generalFormCard.updateOutputDevComboSelection();
                 }
 
+                function onRowsInserted() {
+                    generalFormCard.updateOutputDevComboSelection();
+                }
+
+                function onRowsRemoved() {
+                    generalFormCard.updateOutputDevComboSelection();
+                }
+
                 target: ModelNodes.sinkDevices
+            }
+
+            Connections {
+                function onDefaultOutputDeviceNameChanged() {
+                    generalFormCard.updateOutputDevComboSelection();
+                }
+
+                target: PwManager
             }
 
             FormCard.FormHeader {

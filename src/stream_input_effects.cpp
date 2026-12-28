@@ -58,9 +58,7 @@ StreamInputEffects::StreamInputEffects(pw::Manager* pipe_manager) : EffectsBase(
         }
 
         if (node.name == DbStreamInputs::inputDevice()) {
-          if (DbMain::bypass() && DbMain::resetBypassOnDeviceChange()) {
-            DbMain::setBypass(false);
-
+          if (reset_bypass_for_device(node)) {
             return;  // filter connected through update_bypass_state
           }
 
@@ -87,9 +85,7 @@ StreamInputEffects::StreamInputEffects(pw::Manager* pipe_manager) : EffectsBase(
         }
 
         if (auto node = pm->model_nodes.get_node_by_name(name); node.serial != SPA_ID_INVALID) {
-          if (DbMain::bypass() && DbMain::resetBypassOnDeviceChange()) {
-            DbMain::setBypass(false);
-
+          if (reset_bypass_for_device(node)) {
             return;  // filter connected through update_bypass_state
           }
 
@@ -170,11 +166,7 @@ StreamInputEffects::StreamInputEffects(pw::Manager* pipe_manager) : EffectsBase(
           return;
         }
 
-        if (DbMain::bypass() && DbMain::resetBypassOnDeviceChange()) {
-          DbMain::setBypass(false);
-
-          return;  // filter connected through update_bypass_state
-        }
+        // The output pipeline decides whether the global bypass has to be turned off
 
         set_bypass();
       },
@@ -464,6 +456,8 @@ void StreamInputEffects::connect_filters() {
    */
 
   filtersLinked = true;
+
+  used_device = input_device.serial;
 
   Q_EMIT filtersLinkedChanged();
 }
