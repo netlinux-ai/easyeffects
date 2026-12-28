@@ -95,12 +95,7 @@ RNNoise::RNNoise(const std::string& tag, pw::Manager* pipe_manager, PipelineType
 
   connect(settings, &DbRNNoise::releaseChanged, [&] { init_release(); });
 
-  auto* m = get_model_from_name();
-
-  model = m;
-
-  state_left = rnnoise_create(model);
-  state_right = rnnoise_create(model);
+  create_states();
 
   vad_prob_left = 1.0F;
   vad_prob_right = 1.0F;
@@ -149,7 +144,7 @@ void RNNoise::clear_data() {
   {
     std::scoped_lock<std::mutex> lock(data_mutex);
 
-    if (rnnoise_ready) {
+    if (rnnoise_ready && state_left != nullptr && state_right != nullptr) {
       // The library keeps the last samples
 
       rnnoise_init(state_left, model);
@@ -419,14 +414,34 @@ void RNNoise::prepare_model() {
 
   free_rnnoise();
 
-  auto* m = get_model_from_name();
+  create_states();
 
-  model = m;
+  rnnoise_ready = true;
+}
+
+void RNNoise::create_states() {
+  model = get_model_from_name();
 
   state_left = rnnoise_create(model);
   state_right = rnnoise_create(model);
 
-  rnnoise_ready = true;
+  if (model == nullptr || (state_left != nullptr && state_right != nullptr)) {
+    return;
+  }
+
+  // The library notices only here that the content of the file is not a model (issue #4748)
+
+  util::warning(std::format("{}the model {} is damaged. Using the standard one.", log_tag,
+                            settings->modelName().toStdString()));
+
+  free_rnnoise();
+
+  standard_model = true;
+
+  state_left = rnnoise_create(nullptr);
+  state_right = rnnoise_create(nullptr);
+
+  Q_EMIT customModelLoaded(settings->modelName(), false);
 }
 
 void RNNoise::free_rnnoise() {

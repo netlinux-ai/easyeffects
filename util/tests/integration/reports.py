@@ -163,44 +163,33 @@ def lists_change_while_shown(t, name):
 
 @test()
 def noise_models(t, name):
-    """Damaged models of the Noise Reduction are refused. Issue 4748."""
+    """With a damaged model the Noise Reduction works like with the standard one. Issue 4748."""
     rng = np.random.default_rng(t.seed)
     files = {"empty": b"", "text": b"rnnoise-nu model file version 1\n42 24 0 1 2 3\n", "random": rng.bytes(100000),
-             "header": b"DNNw" + rng.bytes(60), "zeros": bytes(4096), "good name bad size": b"DNNw" + b"\xff" * 5000}
+             "header": b"DNNw" + rng.bytes(60), "zeros": bytes(4096), "bad size": b"DNNw" + b"\xff" * 5000}
+    noise = audio.padded(audio.stereo(0.05 * rng.standard_normal(2 * audio.RATE)))
+    level = lambda: audio.rms_db(s.capture(noise)[int(1.8 * audio.RATE):int(2.8 * audio.RATE)])
+    bad = []
     with t.session() as s:
         folder = s.root / "data/easyeffects/rnnoise"
         folder.mkdir(parents=True)
         for f, data in files.items():
             (folder / f"{f}.rnnn").write_bytes(data)
-        begin(s, {f: [("rnnoise#0", {"use-standard-model": False, "model-name": f})] for f in files})
-        s.play(np.tile(audio.rich(5), (12, 1)))
+        begin(s, {"standard": [("rnnoise#0", {"use-standard-model": True})],
+                  **{f: [("rnnoise#0", {"use-standard-model": False, "model-name": f})] for f in files}})
+        s.load_preset("standard")
+        good = level()
+        t.note(f"the standard model leaves {good:.0f} dB of {audio.rms_db(noise[audio.RATE:2 * audio.RATE]):.0f}")
+        check(good < -45, "the standard model does not remove the noise")
         for f in files:
-            try:
-                s.load_preset(f)
-                check(last_preset(s) == f, "the preset is not in use")
-                time.sleep(0.5)
-                s.check_alive()
-            except Failure as e:
-                raise Failure(f"model '{f}': {e}") from None
+            s.load_preset(f)
+            check(last_preset(s) == f, f"the preset of the model '{f}' is not in use")
+            left = level()
+            if left > good + 6:
+                bad.append(f"{f} {left:.0f} dB")
+            s.check_alive()
         s.stop()
-
-
-def controls(effect):
-    """The controls of an effect and their limits, from the files that define them."""
-    space = "{http://www.kde.org/standards/kcfg/1.0}"
-    for entry in ElementTree.parse(KCFG / f"easyeffects_db_{effect}.kcfg").iter(f"{space}entry"):
-        kind, low, high = entry.get("type"), entry.find(f"{space}min"), entry.find(f"{space}max")
-        name = entry.get("name")
-        name = name[0].lower() + name[1:]
-        if kind == "Bool":
-            yield name, ("true", "false"), "false"
-        elif kind == "Enum":
-            choices = entry.findall(f"{space}choices/{space}choice")
-            if choices:
-                yield name, tuple(str(i) for i in range(len(choices))), "0"
-        elif kind in ("Int", "Double", "UInt") and low is not None and high is not None:
-            default = entry.find(f"{space}default")
-            yield name, (low.text, high.text), default.text if default is not None else low.text
+    check(not bad, f"the noise is not removed with: {', '.join(bad)}")
 
 
 @test(cases=tuple(str(i) for i in range(1, 9)))

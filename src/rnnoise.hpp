@@ -133,6 +133,8 @@ class RNNoise : public PluginBase {
 
   void prepare_model();
 
+  void create_states();
+
   void free_rnnoise();
 
   template <typename T1, typename T2>
