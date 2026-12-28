@@ -107,8 +107,8 @@ void VoiceSuppressor::setup() {
         buf_out_L.clear();
         buf_out_R.clear();
 
-        ola_L.resize(n_samples, 0.0F);
-        ola_R.resize(n_samples, 0.0F);
+        ola_L.assign(n_samples, 0.0F);
+        ola_R.assign(n_samples, 0.0F);
 
         data_L.resize(n_samples);
         data_R.resize(n_samples);
@@ -133,8 +133,8 @@ void VoiceSuppressor::setup() {
 
         freqs.resize(fft_size);
 
-        previous_wrapped.resize(fft_size, 0.0);
-        previous_unwrapped.resize(fft_size, 0.0);
+        previous_wrapped.assign(fft_size, 0.0);
+        previous_unwrapped.assign(fft_size, 0.0);
 
         fft_mag_L.resize(fft_size, 0.0);
         fft_mag_R.resize(fft_size, 0.0);

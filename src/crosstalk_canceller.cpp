@@ -75,7 +75,14 @@ void CrosstalkCanceller::reset() {
 }
 
 void CrosstalkCanceller::clear_data() {
-  setup();
+  std::scoped_lock<std::mutex> lock(data_mutex);
+
+  // The delay lines and the filters start empty again
+
+  a = FilterState{};
+  b = FilterState{};
+
+  setup_locked();
 }
 
 void CrosstalkCanceller::setup() {
@@ -85,6 +92,14 @@ void CrosstalkCanceller::setup() {
   }
 
   std::scoped_lock<std::mutex> lock(data_mutex);
+
+  setup_locked();
+}
+
+void CrosstalkCanceller::setup_locked() {
+  if (rate == 0 || n_samples == 0) {
+    return;
+  }
 
   data.resize(2U * static_cast<size_t>(n_samples));
 

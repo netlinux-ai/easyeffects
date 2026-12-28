@@ -135,6 +135,12 @@ class PluginBase : public QObject {
 
   virtual void clear_data();
 
+  /**
+   * Remove the audio that is left inside after the applications pause. Effects
+   * that have learned something about the sound should keep it.
+   */
+  virtual void clear_old_sound();
+
   virtual void setup();
 
   virtual void process(std::span<float>& left_in,

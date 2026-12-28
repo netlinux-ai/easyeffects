@@ -51,6 +51,8 @@ class Speex : public PluginBase {
 
   void clear_data() override;
 
+  void clear_old_sound() override;
+
   void setup() override;
 
   void process(std::span<float>& left_in,

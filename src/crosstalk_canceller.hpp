@@ -259,5 +259,7 @@ class CrosstalkCanceller : public PluginBase {
   FilterState a;
   FilterState b;
 
+  void setup_locked();
+
   DbCrosstalkCanceller* settings = nullptr;
 };

@@ -605,6 +605,10 @@ void PluginBase::disconnect_from_pw() {
 
 void PluginBase::clear_data() {}
 
+void PluginBase::clear_old_sound() {
+  clear_data();
+}
+
 void PluginBase::setup() {}
 
 void PluginBase::process([[maybe_unused]] std::span<float>& left_in,

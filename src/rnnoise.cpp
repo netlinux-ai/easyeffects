@@ -144,6 +144,21 @@ void RNNoise::reset() {
 }
 
 void RNNoise::clear_data() {
+#ifdef ENABLE_RNNOISE
+
+  {
+    std::scoped_lock<std::mutex> lock(data_mutex);
+
+    if (rnnoise_ready) {
+      // The library keeps the last samples
+
+      rnnoise_init(state_left, model);
+      rnnoise_init(state_right, model);
+    }
+  }
+
+#endif
+
   setup();
 }
 

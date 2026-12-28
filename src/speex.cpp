@@ -181,6 +181,24 @@ void Speex::clear_data() {
   setup();
 }
 
+void Speex::clear_old_sound() {
+  // Its blocks overlap. A few silent ones push the old audio out, and what it knows about the noise is kept.
+
+  std::scoped_lock<std::mutex> lock(util::fftw_lock());
+
+  if (!speex_ready) {
+    return;
+  }
+
+  for (int n = 0; n < 3; n++) {
+    std::ranges::fill(data_L, 0);
+    std::ranges::fill(data_R, 0);
+
+    speex_preprocess_run(state_left, data_L.data());
+    speex_preprocess_run(state_right, data_R.data());
+  }
+}
+
 void Speex::setup() {
   if (rate == 0 || n_samples == 0) {
     // Some signals may be emitted before PipeWire calls our setup function

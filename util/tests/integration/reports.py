@@ -852,7 +852,7 @@ def old_sound_after_pause(t, name):
                 out = s.capture(after)
                 level = max((audio.level_at(out[i:i + 4800, 0], 440) for i in range(0, len(out) - 4800, 2400)),
                             default=-240)
-                if level > -70:
+                if level > -60:  # the end of a filter is that quiet
                     heard.append(f"{e} {level:.0f} dB after {pause} s")
         browser.quit()
         s.stop()

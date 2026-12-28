@@ -392,9 +392,9 @@ void EffectsBase::clear_old_sound_soon() {
 
   static const QStringList names{Names::autotune,           Names::convolver, Names::crosstalkCanceller,
                                  Names::crystalizer,        Names::delay,     Names::harmonizer,
-                                 Names::limiter,            Names::maximizer, Names::multibandLimiter,
-                                 Names::pitch,              Names::reverb,    Names::rnnoise,
-                                 Names::voiceSuppressor};
+                                 Names::limiter,            Names::loudness,  Names::maximizer,
+                                 Names::multibandLimiter,   Names::pitch,     Names::reverb,
+                                 Names::rnnoise,            Names::speex,     Names::voiceSuppressor};
 
   if (old_sound_timer == nullptr) {
     old_sound_timer = new QTimer(this);
@@ -413,7 +413,7 @@ void EffectsBase::clear_old_sound_soon() {
 
       for (const auto& [name, plugin] : plugins) {
         if (plugin != nullptr && names.contains(name.section('#', 0, 0))) {
-          plugin->clear_data();
+          plugin->clear_old_sound();
         }
       }
     });
