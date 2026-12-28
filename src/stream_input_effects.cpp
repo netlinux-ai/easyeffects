@@ -307,7 +307,7 @@ void StreamInputEffects::on_link_changed(const pw::LinkInfo link_info) {
     return;
   }
 
-  if (pm->defaultInputDeviceName == pm->ee_source_node.name) {
+  if (pm->defaultInputDeviceName == tags::pipewire::ee_source_name) {
     return;
   }
 
@@ -536,7 +536,7 @@ void StreamInputEffects::set_listen_to_mic(const bool& state) {
 
   const auto output_device = !DbStreamInputs::listenToMicIncludesOutputEffects()
                                  ? pm->model_nodes.get_node_by_name(DbStreamOutputs::outputDevice())
-                                 : pm->ee_sink_node;
+                                 : pm->model_nodes.get_node_by_name(tags::pipewire::ee_sink_name);
 
   for (const auto& link : pm->link_nodes(output_level->get_node_id(), microphone_monitor->get_node_id())) {
     list_proxies_listen_mic.push_back(link);

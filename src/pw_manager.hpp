@@ -219,6 +219,8 @@ class Manager : public QObject {
   QThread workerThread;
 
   void set_metadata_target_node(const uint& origin_id, const uint& target_id, const uint64_t& target_serial) const;
+
+  void find_virtual_nodes();
 };
 
 }  // namespace pw

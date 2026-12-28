@@ -228,7 +228,7 @@ void StreamOutputEffects::on_link_changed(const pw::LinkInfo link_info) {
     return;
   }
 
-  if (pm->defaultOutputDeviceName == pm->ee_sink_node.name) {
+  if (pm->defaultOutputDeviceName == tags::pipewire::ee_sink_name) {
     return;
   }
 

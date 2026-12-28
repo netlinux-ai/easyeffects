@@ -471,7 +471,7 @@ Manager::Manager(QObject* parent)
       sync_wait_unlock();
 
       for (int n = 0; n < 5000 && !connection_lost; n++) {
-        ee_source_node = model_nodes.get_node_by_name(tags::pipewire::ee_source_name);
+        find_virtual_nodes();
 
         if (ee_source_node.id != SPA_ID_INVALID && count_node_ports(ee_source_node.id) >= 4U) {
           return;
@@ -525,8 +525,7 @@ Manager::Manager(QObject* parent)
 
           std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
-          ee_sink_node = model_nodes.get_node_by_name(tags::pipewire::ee_sink_name);
-          ee_source_node = model_nodes.get_node_by_name(tags::pipewire::ee_source_name);
+          find_virtual_nodes();
         } while (ee_sink_node.id == SPA_ID_INVALID ||
                  (virtual_source::needed() && ee_source_node.id == SPA_ID_INVALID));
 
@@ -610,6 +609,20 @@ Manager::~Manager() {
 
   util::debug("Destroying PipeWire's loop...");
   pw_thread_loop_destroy(thread_loop);
+}
+
+void Manager::find_virtual_nodes() {
+  /**
+   * PipeWire's thread changes these nodes with its loop locked. They have text
+   * inside. Changing it from two threads at the same time damages the memory.
+   */
+
+  lock();
+
+  ee_sink_node = model_nodes.get_node_by_name(tags::pipewire::ee_sink_name);
+  ee_source_node = model_nodes.get_node_by_name(tags::pipewire::ee_source_name);
+
+  unlock();
 }
 
 void Manager::connectStreamOutput(const uint& id) const {
