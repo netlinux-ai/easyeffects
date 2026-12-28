@@ -505,3 +505,133 @@ def both_channels_linked(t, name):
         t.note(f"{times} times")
         s.stop()
     check(not missing, f"{len(missing)} of {times} without both channels: {missing[:4]}")
+
+
+# 3. Sound goes to the wrong place
+
+
+@test(cases=("removed", "never_there", "our_devices_default", "sharing_ended", "blocked"))
+def microphone_leak(t, name):
+    """What the computer plays is never heard by the applications that record the microphone.
+    Issues 5225, 5216, 5309, 5147, 4869, 4720, 3733."""
+    kind = name.split(".")[1]
+    with t.session() as s:
+        s.add_device("speakers")
+        if kind != "never_there":
+            s.add_device("mic", "Audio/Source/Virtual")
+            s.set_default("source", "mic")
+        s.set_default("sink", "speakers")
+        s.write_preset("p", [("equalizer#0", BOOST)], "input")
+        s.write_settings(StreamOutputs={"useDefaultOutputDevice": True}, StreamInputs={"useDefaultInputDevice": True},
+                         EffectsPipelines={"enableInputPipeline": True, "outputInactivityTimeout": 1,
+                                           "inputInactivityTimeout": 1})
+        s.start()
+        s.load_preset("p", "input")
+        if kind == "our_devices_default":
+            s.set_default("sink", SINK)
+            s.set_default("source", SOURCE)
+        if kind == "sharing_ended":
+            for command in ("--audio-sharing", "--microphone-monitoring"):
+                s.command(command, "1")
+                time.sleep(1)
+                s.command(command, "2")
+        # An application in a call, that records what the system offers as the microphone
+        s.play(np.tile(audio.stereo(audio.tone(440, 5, -12)), (12, 1)))
+        wait_for("the sound in the speakers", lambda: s.graph().reaches("test_player", "speakers"))
+        for n in range(3):
+            with s.record(SOURCE, monitor=False) as r:
+                time.sleep(1.5)
+                if kind == "removed":
+                    s.remove_device("mic")
+                    time.sleep(3)
+                    s.add_device("mic", "Audio/Source/Virtual")
+                elif kind == "blocked":
+                    s.command("--bypass", "12"[n % 2])
+                time.sleep(1.5)
+                g = s.graph()
+            level = max((audio.level_at(r.samples[i:i + 9600, 0], 440) for i in range(0, len(r.samples) - 9600, 9600)),
+                        default=-240)
+            t.note(f"{level:.0f} dB")
+            check(level < -90, f"the call hears the computer at {level:.0f} dB")
+            check(not g.reaches("test_player", SOURCE), "the player is linked to our microphone")
+        if kind != "never_there":
+            with s.record(SOURCE, monitor=False):
+                wait_for("the microphone to be processed", lambda: s.graph().reaches("mic", SOURCE))
+        check(s.graph().reaches("test_player", "speakers"), "the player is not heard anymore")
+        s.stop()
+
+
+@test(cases=("other_device", "moved_by_another_program", "recorder"))
+def chosen_destination(t, name):
+    """Applications that ask for a device of their own, or that another program sends somewhere, are left alone.
+    Issues 5465, 5185."""
+    kind = name.split(".")[1]
+    with t.session() as s:
+        s.add_device("speakers")
+        s.add_device("virtual_channel")
+        s.add_device("mic", "Audio/Source/Virtual")
+        s.add_device("virtual_mic", "Audio/Source/Virtual")
+        s.set_default("sink", "speakers")
+        s.set_default("source", "mic")
+        s.write_settings(StreamOutputs={"useDefaultOutputDevice": True}, StreamInputs={"useDefaultInputDevice": True},
+                         EffectsPipelines={"enableInputPipeline": True})
+        s.start()
+        if kind == "recorder":
+            with s.record("virtual_mic", monitor=False):
+                for _ in range(15):
+                    check(s.graph().sources_of("test_recorder") == ["virtual_mic"], "the recorder was moved")
+                    time.sleep(0.2)
+            s.stop()
+            return
+        s.play(np.zeros((audio.RATE * 60, 2)), target="virtual_channel" if kind == "other_device" else SINK)
+        wait_for("the player", lambda: s.graph().targets_of("test_player"))
+        if kind == "moved_by_another_program":
+            wait_for("the player in our sink", lambda: s.graph().targets_of("test_player") == [SINK])
+            g = s.graph()
+            s.run("pw-metadata", str(g.node("test_player")["id"]), "target.object",
+                  str(g.node("virtual_channel")["props"]["object.serial"]), "Spa:Id")
+            wait_for("the player to be moved", lambda: s.graph().targets_of("test_player") == ["virtual_channel"], 5)
+        for _ in range(4):
+            # What usually makes us look at the streams again
+            s.command("--bypass", "1")
+            s.command("--bypass", "2")
+            s.set_clock(force_quantum=512)
+            time.sleep(0.6)
+            s.set_clock(force_quantum=0)
+            time.sleep(0.6)
+            to = s.graph().targets_of("test_player")
+            check(to == ["virtual_channel"], f"the player was taken to {to}")
+        s.stop()
+
+
+@test()
+def two_cards(t, name):
+    """The sound follows the choice of the user between two outputs and two microphones, also after a restart.
+    Issues 4885, 4973."""
+    with t.session() as s:
+        for d in ("dac1", "dac2"):
+            s.add_device(d)
+        for d in ("mic1", "mic2"):
+            s.add_device(d, "Audio/Source/Virtual")
+        s.write_settings(StreamOutputs={"useDefaultOutputDevice": True}, StreamInputs={"useDefaultInputDevice": True},
+                         EffectsPipelines={"enableInputPipeline": True})
+        rng = random.Random(t.seed)
+        s.set_default("sink", "dac1")
+        s.set_default("source", "mic1")
+        for _ in range(2):
+            s.start()
+            player = s.play(np.tile(audio.stereo(audio.tone(440, 5, -12)), (12, 1)))
+            with s.record(SOURCE, monitor=False):
+                for n in range(12):
+                    out, mic = rng.choice(("dac1", "dac2")), rng.choice(("mic1", "mic2"))
+                    s.set_default("sink", out)
+                    s.set_default("source", mic)
+                    if n % 3:
+                        time.sleep(rng.uniform(0, 0.3))
+                        continue  # the user changes their mind quickly
+                    where = lambda: [d for d in ("dac1", "dac2") if s.graph().reaches("test_player", d)]
+                    which = lambda: [d for d in ("mic1", "mic2") if s.graph().reaches(d, SOURCE)]
+                    wait_for(f"the sound in {out}, it is in {where()}", lambda: where() == [out], 6)
+                    wait_for(f"the microphone {mic}, it is {which()}", lambda: which() == [mic], 6)
+            player.terminate()
+            s.stop()
