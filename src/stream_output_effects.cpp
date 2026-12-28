@@ -279,27 +279,8 @@ void StreamOutputEffects::connect_filters() {
     return;
   }
 
-  // Waiting for the output device ports information to be available.
-
-  int timeout = 0;
-
-  while (pm->count_node_ports(output_device.id) < 2) {
-    if (pm->connection_lost) {
-      return;
-    }
-
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-
-    timeout++;
-
-    if (timeout > 5000) {  // 5 seconds
-      util::warning(
-          std::format("Information about the ports of the output device {} with id {} are taking to long to be "
-                      "available. Aborting the link",
-                      output_device.name.toStdString(), output_device.id));
-
-      return;
-    }
+  if (!pm->wait_for_device_ports(output_device, "in")) {
+    return;
   }
 
   if (auto* node = SingleNode::self(); node != nullptr) {
@@ -352,6 +333,7 @@ void StreamOutputEffects::connect_filters() {
       }
 
       linked_device = output_device.serial;
+      device_neighbour = node->get_node_id();
       linked_to_virtual_source = DbStreamOutputs::linkToVirtualSource();
     }
 
@@ -374,6 +356,8 @@ void StreamOutputEffects::connect_filters() {
 
   uint next_node_id = output_device.id;
   uint prev_node_id = output_level->get_node_id();
+
+  device_neighbour = prev_node_id;
 
   auto links = pm->link_nodes(prev_node_id, next_node_id);
 

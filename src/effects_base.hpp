@@ -99,6 +99,10 @@ class EffectsBase : public QObject {
 
   std::vector<pw_proxy*> list_proxies, list_proxies_listen_mic;
 
+  // Our node that is linked to the device of the user
+
+  uint device_neighbour = SPA_ID_INVALID;
+
   EffectsBaseWorker* baseWorker;
 
   QThread workerThread;

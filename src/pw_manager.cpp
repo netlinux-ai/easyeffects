@@ -693,6 +693,55 @@ auto Manager::count_node_ports(const uint& node_id) const -> uint {
   return link_manager.count_node_ports(node_id);
 }
 
+auto Manager::wait_for_device_ports(const NodeInfo& device, const QString& direction) -> bool {
+  for (int n = 0; n < 5000 && !connection_lost; n++) {
+    // The number of ports that the server announces is not always known at the beginning
+
+    const auto node = model_nodes.get_node_by_name(device.name);
+
+    const auto expected = direction == "in" ? node.n_input_ports : node.n_output_ports;
+
+    const auto ports = link_manager.get_node_ports(device.id, direction);
+
+    // Do not insist forever on a number that may include ports that we can't see
+
+    if (!ports.empty() && (static_cast<int>(ports.size()) >= expected || n > 1000)) {
+      return true;
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  if (!connection_lost) {
+    util::warning(
+        std::format("Information about the ports of the device {} with id {} is taking too long to be available",
+                    device.name.toStdString(), device.id));
+  }
+
+  return false;
+}
+
+auto Manager::device_is_linked(const uint& device_id, const uint& node_id, const QString& direction) const -> bool {
+  const auto is_input = direction == "in";
+
+  const auto links = link_manager.get_links();
+
+  size_t linked = 0U;
+
+  const auto ports = link_manager.get_node_ports(device_id, direction);
+
+  for (const auto& port : ports) {
+    if (std::ranges::any_of(links, [&](const auto& link) {
+          return is_input ? (link.input_port_id == port.id && link.output_node_id == node_id)
+                          : (link.output_port_id == port.id && link.input_node_id == node_id);
+        })) {
+      linked++;
+    }
+  }
+
+  return linked >= std::min<size_t>(ports.size(), 2U);
+}
+
 auto Manager::link_nodes(const uint& output_node_id,
                          const uint& input_node_id,
                          const bool& probe_link,

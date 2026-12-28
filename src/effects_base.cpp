@@ -309,8 +309,15 @@ auto EffectsBase::links_were_lost() const -> bool {
   const auto device =
       pipeline_type == PipelineType::output ? DbStreamOutputs::outputDevice() : DbStreamInputs::inputDevice();
 
-  if (pm->connection_lost || pm->model_nodes.get_node_by_name(device).serial == SPA_ID_INVALID) {
+  const auto node = pm->model_nodes.get_node_by_name(device);
+
+  if (pm->connection_lost || node.serial == SPA_ID_INVALID) {
     return false;  // our links will be made again when the device is back
+  }
+
+  if (filtersLinked && device_neighbour != SPA_ID_INVALID &&
+      !pm->device_is_linked(node.id, device_neighbour, pipeline_type == PipelineType::output ? "in" : "out")) {
+    return true;
   }
 
   const auto links = pm->get_links();
@@ -332,6 +339,10 @@ void EffectsBase::watch_links(std::function<void()> repair) {
 
   connect(pm, &pw::Manager::linkRemoved, timer, qOverload<>(&QTimer::start), Qt::QueuedConnection);
 
+  // A device may have got more ports after we linked it
+
+  connect(this, &EffectsBase::filtersLinkedChanged, timer, qOverload<>(&QTimer::start));
+
   connect(timer, &QTimer::timeout, this, [this, repair = std::move(repair)] {
     if (!links_were_lost()) {
       repair_attempts = 0U;
@@ -347,7 +358,7 @@ void EffectsBase::watch_links(std::function<void()> repair) {
 
     repair_attempts++;
 
-    util::debug("Some of our links were removed by another program. Linking our filters again.");
+    util::debug("Some of our links are missing. Linking our filters again.");
 
     repair();
   });

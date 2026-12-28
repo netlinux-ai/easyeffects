@@ -139,6 +139,16 @@ class Manager : public QObject {
 
   [[nodiscard]] auto count_node_ports(const uint& node_id) const -> uint;
 
+  /**
+   * Wait until the ports of a device are known. They arrive one by one. If we
+   * link a device before that one of its channels stays silent.
+   */
+  [[nodiscard]] auto wait_for_device_ports(const NodeInfo& device, const QString& direction) -> bool;
+
+  // Whether both channels of a device, if it has them, are linked to one of our nodes
+  [[nodiscard]] auto device_is_linked(const uint& device_id, const uint& node_id, const QString& direction) const
+      -> bool;
+
   [[nodiscard]] auto has_port(const uint& node_id, const std::string& name) const -> bool;
 
   // Links the output ports of the node output_node_id to the input ports of
