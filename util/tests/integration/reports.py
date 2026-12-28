@@ -698,7 +698,7 @@ def long_impulse(s):
     return {"kernel-name": "room", "autogain": False, "ir-width": 100, "dry": -100.0, "wet": 0.0}
 
 
-@test(cases=("convolver", "delay", "reverb", "others1", "others2", "others3"))
+@test(cases=("convolver", "delay", "reverb", "others1", "others2", "others3", "others4", "others5"))
 def old_sound_after_pause(t, name):
     """What was playing before a short pause is not heard when another sound starts. Issue 5514."""
     kind = name.split(".")[1]
@@ -711,7 +711,7 @@ def old_sound_after_pause(t, name):
             effects = {kind: special[kind]}
         else:
             effects = {e: p for e, p in EFFECTS.items() if e not in (*special, "deepfilternet", "harmonizer")}
-            effects = dict(list(effects.items())[int(kind[-1]) - 1::3])
+            effects = dict(list(effects.items())[int(kind[-1]) - 1::5])
         begin(s, {e: [(f"{e}#0", p)] for e, p in effects.items()})
         s.start_pulse()
         browser = s.browser()  # it plays 440 Hz in the left channel
@@ -767,7 +767,7 @@ def device_rate(t, name):
         time.sleep(2.5)
         # The driver tells the rate of the whole graph
         text = s.run("pw-top", "-b", "-n", "3").stdout
-        rates = {m[2]: int(m[1]) for m in re.finditer(r"^\\s*R\\s+\\d+\\s+\\d+\\s+(\\d+)\\s.*?(\\S+)\\s*$", text, re.M)}
+        rates = {m[2]: int(m[1]) for m in re.finditer(r"^\s*R\s+\d+\s+\d+\s+(\d+)\s.*?(\S+)\s*$", text, re.M)}
         t.note(f"{rates}")
         check(rates.get("speakers") == rate, f"the music at {rate} Hz is played at {rates.get('speakers')} Hz")
         s.stop()
