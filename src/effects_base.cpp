@@ -364,6 +364,50 @@ void EffectsBase::watch_links(std::function<void()> repair) {
   });
 }
 
+void EffectsBase::clear_old_sound_soon() {
+  if (!has_old_sound) {
+    return;
+  }
+
+  /**
+   * The other effects do not delay the audio. Or, like Autogain, have learned
+   * something about it that should be kept during a short pause.
+   */
+
+  using Names = tags::plugin_name::BaseName;
+
+  static const QStringList names{Names::autotune,           Names::convolver, Names::crosstalkCanceller,
+                                 Names::crystalizer,        Names::delay,     Names::harmonizer,
+                                 Names::limiter,            Names::maximizer, Names::multibandLimiter,
+                                 Names::pitch,              Names::reverb,    Names::rnnoise,
+                                 Names::voiceSuppressor};
+
+  if (old_sound_timer == nullptr) {
+    old_sound_timer = new QTimer(this);
+
+    old_sound_timer->setSingleShot(true);
+    old_sound_timer->setInterval(150);
+
+    connect(old_sound_timer, &QTimer::timeout, this, [this] {
+      if (list_proxies.empty() || apps_want_to_play()) {
+        return;
+      }
+
+      has_old_sound = false;
+
+      util::debug("The applications have paused. Removing the old sound from our effects.");
+
+      for (const auto& [name, plugin] : plugins) {
+        if (plugin != nullptr && names.contains(name.section('#', 0, 0))) {
+          plugin->clear_data();
+        }
+      }
+    });
+  }
+
+  old_sound_timer->start();
+}
+
 void EffectsBase::remove_unused_filters() {
   auto list = (pipeline_type == PipelineType::output ? DbStreamOutputs::plugins() : DbStreamInputs::plugins());
 

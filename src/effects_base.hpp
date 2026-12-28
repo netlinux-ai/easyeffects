@@ -131,10 +131,25 @@ class EffectsBase : public QObject {
    */
   void watch_links(std::function<void()> repair);
 
+  virtual auto apps_want_to_play() -> bool = 0;
+
+  /**
+   * When the applications pause, our effects stop with the last sounds still
+   * inside. Remove them. Otherwise they would be heard when something else
+   * starts to play (issue #5514).
+   */
+  void clear_old_sound_soon();
+
+  // Whether an application has been playing since the last time that the effects were cleared
+
+  bool has_old_sound = false;
+
  private:
   [[nodiscard]] auto links_were_lost() const -> bool;
 
   uint repair_attempts = 0U;
+
+  QTimer* old_sound_timer = nullptr;
 
   int cached_spectrum_npoints = -1;
   float cached_spectrum_min_freq = -1.0F;

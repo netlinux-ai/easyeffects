@@ -185,12 +185,16 @@ auto StreamOutputEffects::apps_want_to_play() -> bool {
 void StreamOutputEffects::update_pipeline() {
   auto rebuild = [this] {
     if (apps_want_to_play()) {
+      has_old_sound = true;
+
       if (list_proxies.empty()) {
         util::debug("At least one app linked to our device wants to play. Linking our filters.");
 
         connect_filters();
       }
     } else {
+      clear_old_sound_soon();
+
       if (DbMain::outputInactivityTimerEnable()) {
         // if the timer is enabled, wait for the timeout, then unlink plugin
         // pipeline
@@ -236,6 +240,10 @@ void StreamOutputEffects::on_link_changed(const pw::LinkInfo link_info) {
 }
 
 void StreamOutputEffects::on_link_removed() {
+  if (!apps_want_to_play()) {
+    clear_old_sound_soon();
+  }
+
   QTimer::singleShot(DbMain::outputInactivityTimeout() * 1000, this, [&] {
     if (DbMain::outputInactivityTimerEnable() && !apps_want_to_play() && !list_proxies.empty()) {
       util::debug("No app linked to our device wants to play. Unlinking our filters.");

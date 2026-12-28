@@ -762,7 +762,8 @@ def device_rate(t, name):
     with t.session() as s:
         begin(s, {"p": [("equalizer#0", BOOST), ("crossfeed#0", EFFECTS["crossfeed"])]}, load="p")
         s.set_clock(allowed_rates="[ 44100 48000 96000 ]")
-        time.sleep(1)
+        # PipeWire changes the rate only while nothing is playing
+        wait_for("the card to sleep", lambda: s.graph().node("speakers")["state"] == "suspended", 30)
         s.play(audio.stereo(audio.tone(997, 6, rate=rate)), rate=rate)
         time.sleep(2.5)
         # The driver tells the rate of the whole graph

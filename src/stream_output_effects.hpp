@@ -73,7 +73,7 @@ class StreamOutputEffects : public EffectsBase {
 
   void disconnect_filters();
 
-  auto apps_want_to_play() -> bool;
+  auto apps_want_to_play() -> bool override;
 
   void update_pipeline();
 
