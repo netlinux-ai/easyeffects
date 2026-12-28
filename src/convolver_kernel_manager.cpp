@@ -266,6 +266,24 @@ auto ConvolverKernelManager::resampleKernel(const KernelData& kernel, const uint
     resampled_kernel.channel_RL = resampler->process(kernel.channel_RL);
   }
 
+  /**
+   * The resampler preserves the amplitude of the samples, but the gain of a
+   * convolution depends on their sum. If their number changes, they have to be
+   * scaled by the inverse ratio. Otherwise the same impulse response is louder
+   * when the server runs at a higher sampling rate and quieter at a lower one.
+   */
+  const auto gain = static_cast<float>(kernel.rate) / static_cast<float>(target_rate);
+
+  const auto scale_lambda = [gain](auto& sample) { sample *= gain; };
+
+  std::ranges::for_each(resampled_kernel.channel_L, scale_lambda);
+  std::ranges::for_each(resampled_kernel.channel_R, scale_lambda);
+
+  if (kernel.channels == 4) {
+    std::ranges::for_each(resampled_kernel.channel_LR, scale_lambda);
+    std::ranges::for_each(resampled_kernel.channel_RL, scale_lambda);
+  }
+
   return resampled_kernel;
 }
 
@@ -338,7 +356,8 @@ auto ConvolverKernelManager::saveKernel(const KernelData& kernel, const std::str
 
     // Write to file
     const auto mode = SFM_WRITE;
-    const auto format = SF_FORMAT_WAV | SF_FORMAT_PCM_32;
+    // Floating point because the samples of a combined kernel can be larger than 1.0
+    const auto format = SF_FORMAT_WAV | SF_FORMAT_FLOAT;
     const auto channels = kernel.channels;
 
     SndfileHandle sndfile(file_path.string(), mode, format, channels, kernel.rate);
@@ -512,7 +531,7 @@ auto ConvolverKernelManager::directConvolution(const std::vector<float>& a, cons
     const int b_size = static_cast<int>(b.size());
 
     for (int m = 0; m < b_size; m++) {
-      if (const auto z = n - m; z >= 0 && z < a_size - 1) {
+      if (const auto z = n - m; z >= 0 && z < a_size) {
         result[n] += b[m] * a[z];
       }
     }

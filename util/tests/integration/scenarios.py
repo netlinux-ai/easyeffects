@@ -1222,10 +1222,9 @@ def impulse(t, name):
         check(not len(audio.trim(out)) or audio.difference_db(x, out) < -60, "without a kernel the sound is changed")
         return
     elif kind == "other_rate":
-        # The volume depends on the sampling rate of the file: 96 kHz played at 48 kHz has half of it
         gain = audio.rms_db(audio.middle(out)) - audio.rms_db(audio.middle(y))
         t.note(f"volume {gain:+.1f} dB")
-        y = y * 10 ** (gain / 20)
+        check(abs(gain) < 0.5, f"the sampling rate of the file changes the volume by {gain:.1f} dB")
     d = audio.difference_db(y, out)
     t.note(f"difference from the calculated result {d:.0f} dB")
     check(d < (-25 if kind == "other_rate" else -60), f"the convolution is wrong: {d:.1f} dB")
