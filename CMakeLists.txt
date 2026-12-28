@@ -127,6 +127,20 @@ if(BUILD_TESTING)
     target_link_libraries(plugin_labels_test PRIVATE PkgConfig::LIBNLOHMANNJSON)
     add_test(NAME plugin-labels COMMAND plugin_labels_test)
 
+    add_executable(equalizer_import_test util/tests/equalizer_import.cpp src/equalizer_apo.cpp src/kconfig_base_ee.cpp
+                                         src/util.cpp)
+    kconfig_add_kcfg_files(equalizer_import_test GENERATE_MOC
+                           src/contents/kcfg/easyeffects_db_equalizer.kcfgc
+                           src/contents/kcfg/easyeffects_db_equalizer_channel.kcfgc
+                           src/contents/kcfg/easyeffects_db_midside_equalizer.kcfgc)
+    kde_target_enable_exceptions(equalizer_import_test PRIVATE)
+    target_include_directories(equalizer_import_test PRIVATE src ${CMAKE_BINARY_DIR}/src)
+    target_compile_definitions(equalizer_import_test PRIVATE QT_NO_KEYWORDS=1)
+    target_link_libraries(equalizer_import_test PRIVATE KF6::ConfigCore KF6::ConfigGui Qt::Core Qt::Gui Qt::Qml GSL::gsl
+                                                        PkgConfig::LIBPIPEWIRE PkgConfig::LIBMYSOFA
+                                                        PkgConfig::LIBFFTW3 PkgConfig::LIBFFTW3f PkgConfig::LIBSNDFILE)
+    add_test(NAME equalizer-import COMMAND equalizer_import_test)
+
     if(ENABLE_INTEGRATION_TESTS)
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
