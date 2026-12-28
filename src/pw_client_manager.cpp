@@ -73,6 +73,8 @@ auto ClientManager::register_client(pw_registry* registry, uint32_t id, const ch
   QMetaObject::invokeMethod(
       &model_clients, [&model = model_clients, c_info] { model.append(c_info); }, Qt::QueuedConnection);
 
+  Q_EMIT clientAdded();
+
   return true;
 }
 

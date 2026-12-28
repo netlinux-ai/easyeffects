@@ -26,23 +26,26 @@
 #include <pipewire/properties.h>
 #include <pipewire/proxy.h>
 #include <pipewire/thread-loop.h>
+#include <pipewire/type.h>
 #include <qobject.h>
 #include <qtmetamacros.h>
 #include <qtypes.h>
 #include <spa/utils/dict.h>
 #include <spa/utils/hook.h>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <format>
 #include <nlohmann/json.hpp>
 #include <nlohmann/json_fwd.hpp>
 #include <string>
+#include <utility>
 #include "tags_pipewire.hpp"
 #include "util.hpp"
 
 namespace pw {
 
-auto MetadataManager::register_metadata(pw_registry* registry, uint32_t id, const char* type, const spa_dict* props)
+auto MetadataManager::register_metadata(pw_registry* registry, uint32_t id, [[maybe_unused]] const char* type, const spa_dict* props)
     -> bool {
   if (const auto* name = spa_dict_lookup(props, PW_KEY_METADATA_NAME)) {
     util::debug(std::format("Found metadata: {}", name));
@@ -50,29 +53,54 @@ auto MetadataManager::register_metadata(pw_registry* registry, uint32_t id, cons
     if (std::strcmp(name, "default") == 0) {
       if (metadata != nullptr) {
         util::debug("A new default metadata is available. We will use it");
-
-        spa_hook_remove(&metadata_listener);
-
-        targets.clear();
       }
 
-      metadata = static_cast<pw_metadata*>(pw_registry_bind(registry, id, type, PW_VERSION_METADATA, 0));
+      targets.clear();
 
-      if (metadata != nullptr) {
-        pw_metadata_add_listener(metadata, &metadata_listener, &metadata_events, this);  // NOLINT
-
+      if (bind(registry, id)) {
         util::debug("Successfully registered default metadata");
 
         return true;
-      } else {
-        util::warning("pw_registry_bind returned a null metadata object");
-
-        return false;
       }
+
+      util::warning("pw_registry_bind returned a null metadata object");
     }
   }
 
   return false;
+}
+
+auto MetadataManager::bind(pw_registry* registry, uint32_t id) -> bool {
+  if (metadata != nullptr) {
+    spa_hook_remove(&metadata_listener);
+
+    pw_proxy_destroy(reinterpret_cast<pw_proxy*>(metadata));
+  }
+
+  metadata_id = id;
+
+  metadata = static_cast<pw_metadata*>(
+      pw_registry_bind(registry, id, PW_TYPE_INTERFACE_Metadata, PW_VERSION_METADATA, 0));
+
+  if (metadata == nullptr) {
+    return false;
+  }
+
+  pw_metadata_add_listener(metadata, &metadata_listener, &metadata_events, this);  // NOLINT
+
+  return true;
+}
+
+void MetadataManager::refresh(pw_registry* registry) {
+  if (metadata == nullptr) {
+    return;
+  }
+
+  old_targets = std::move(targets);
+
+  targets.clear();
+
+  bind(registry, metadata_id);
 }
 
 auto MetadataManager::on_metadata_property(void* data,
@@ -91,8 +119,15 @@ auto MetadataManager::on_metadata_property(void* data,
   if (id != PW_ID_CORE && (key == nullptr || str_key == "target.object")) {
     if (str_value.empty() || str_value == "-1") {
       mm->targets.erase(id);
+      mm->old_targets.erase(id);
     } else {
-      mm->targets[id] = {.value = str_value, .time = std::chrono::steady_clock::now()};
+      // After a refresh the values that we already knew are not a new decision
+
+      const auto old = mm->old_targets.find(id);
+
+      const auto known = old != mm->old_targets.end() && old->second.value == str_value;
+
+      mm->targets[id] = {.value = str_value, .time = known ? old->second.time : std::chrono::steady_clock::now()};
     }
   }
 
@@ -202,6 +237,8 @@ auto MetadataManager::get_target(uint32_t stream_id) const -> const Target* {
 
 void MetadataManager::forget_target(uint32_t stream_id) {
   targets.erase(stream_id);
+
+  old_targets.erase(stream_id);
 }
 
 void MetadataManager::destroy_metadata() {
@@ -209,6 +246,8 @@ void MetadataManager::destroy_metadata() {
     util::debug("Destroying PipeWire metadata...");
 
     pw_proxy_destroy(reinterpret_cast<pw_proxy*>(metadata));
+
+    metadata = nullptr;
   }
 }
 

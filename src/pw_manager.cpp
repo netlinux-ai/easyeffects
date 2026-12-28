@@ -595,6 +595,37 @@ Manager::Manager(QObject* parent)
       Qt::QueuedConnection);
 
   /**
+   * Changes of the metadata can be lost while another program is connecting.
+   * See MetadataManager::refresh
+   */
+
+  auto* metadata_timer = new QTimer(this);
+
+  metadata_timer->setSingleShot(true);
+  metadata_timer->setInterval(300);
+
+  connect(
+      &client_manager, &ClientManager::clientAdded, metadata_timer,
+      [metadata_timer] {
+        if (!metadata_timer->isActive()) {
+          metadata_timer->start();
+        }
+      },
+      Qt::QueuedConnection);
+
+  connect(metadata_timer, &QTimer::timeout, this, [this] {
+    if (connection_lost) {
+      return;
+    }
+
+    lock();
+
+    metadata_manager.refresh(registry);
+
+    unlock();
+  });
+
+  /**
    * The effects pipelines are created next, and they need to know which are the
    * default devices. It takes two answers of the server: the first one brings
    * the list of objects and the second one what is inside of them.

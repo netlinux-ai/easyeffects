@@ -47,6 +47,9 @@ class ClientManager : public QObject {
 
   auto register_client(pw_registry* registry, uint32_t id, const char* type, const spa_dict* props) -> bool;
 
+ Q_SIGNALS:
+  void clientAdded();
+
  private:
   struct proxy_data {
     pw_proxy* proxy = nullptr;

@@ -605,6 +605,38 @@ def chosen_destination(t, name):
 
 
 @test()
+def device_changes_while_programs_start(t, name):
+    """The change of the default device is noticed when other programs are connecting at the same moment. PipeWire
+    does not send the updates of the metadata to anybody else while a new program is asking for them.
+    Issues 4885, 4973, 4932."""
+    late = []
+    with t.session() as s:
+        for d in ("dac1", "dac2"):
+            s.add_device(d)
+        s.set_default("sink", "dac1")
+        s.write_settings(StreamOutputs={"useDefaultOutputDevice": True}, EffectsPipelines=NO_INPUT)
+        s.start()
+        s.play(np.tile(audio.stereo(audio.tone(440, 5, -20)), (24, 1)))
+        wait_for("the sound", lambda: s.graph().reaches("test_player", "dac1"))
+        changes = 16
+        for n in range(changes):
+            wanted = "dac2" if n % 2 == 0 else "dac1"
+            programs = [s.spawn(["pw-metadata", "0", "nothing"], "programs") for _ in range(3)]
+            s.set_default("sink", wanted)
+            programs += [s.spawn(["pw-metadata", "0", "nothing"], "programs") for _ in range(6)]
+            for p in programs:
+                p.wait(10)
+            try:
+                wait_for(f"the sound in {wanted}", lambda: s.graph().reaches("test_player", wanted), 4, 0.5)
+            except Failure:
+                late.append(n)
+            s.check_alive()
+        s.stop()
+    t.note(f"{changes} changes")
+    check(not late, f"{len(late)} of {changes} changes of the device were not noticed")
+
+
+@test()
 def two_cards(t, name):
     """The sound follows the choice of the user between two outputs and two microphones, also after a restart.
     Issues 4885, 4973."""

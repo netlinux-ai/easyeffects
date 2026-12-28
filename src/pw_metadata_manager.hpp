@@ -56,6 +56,13 @@ class MetadataManager : public QObject {
 
   void destroy_metadata();
 
+  /**
+   * Ask for all the values again. While a program is connecting to the metadata
+   * PipeWire does not send the changes to the others. So we may have lost some
+   * of them. To be called with PipeWire's loop locked.
+   */
+  void refresh(pw_registry* registry);
+
   // Where a stream has to be linked to, and when that was decided
 
   struct Target {
@@ -87,7 +94,11 @@ class MetadataManager : public QObject {
  private:
   pw_metadata* metadata = nullptr;
 
-  std::map<uint32_t, Target> targets;
+  uint32_t metadata_id = SPA_ID_INVALID;
+
+  std::map<uint32_t, Target> targets, old_targets;
+
+  auto bind(pw_registry* registry, uint32_t id) -> bool;
 
   std::atomic_bool default_sink_is_easyeffects_sink_value = false;
   std::atomic_bool default_source_is_easyeffects_source_value = false;
