@@ -120,11 +120,11 @@ def device_churn(t, name):
 def lists_change_while_shown(t, name):
     """The window shows lists while programs, players or devices come and go very quickly. Issues 5293, 5301."""
     kind = name.split(".")[1]
-    page = {"clients": {"visiblePage": 2, "visiblePipeWirePage": 2}, "devices": {"visiblePage": 2},
-            "players": {"visiblePage": 0}}[kind]
+    page = {"clients": {"visiblePage": "pwPage", "visiblePipeWirePage": "clientsPage"},
+            "devices": {"visiblePage": "pwPage"}, "players": {"visiblePage": "outputPage"}}[kind]
     with t.session() as s:
         s.add_device("speakers")
-        s.write_settings(StreamOutputs={"useDefaultOutputDevice": True, **({"visiblePage": 0} if kind == "players" else {})},
+        s.write_settings(StreamOutputs={"useDefaultOutputDevice": True, "visiblePage": "streamsPage"},
                          EffectsPipelines=NO_INPUT, Window=page)
         silence = s.root / "short.wav"
         audio.write(silence, np.zeros((4800, 2)))
