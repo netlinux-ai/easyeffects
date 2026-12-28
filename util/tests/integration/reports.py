@@ -883,3 +883,189 @@ def second_player(t, name):
         check(not jumps, f"the volume of the first player jumps by {jumps[:6]} dB")
         check(not gaps, f"the sound was interrupted: {gaps} ms")
         s.stop()
+
+
+# 5. Presets and settings
+
+
+def gain(db):
+    return [("equalizer#0", {**equalizer(a=(1000, 0)), "output-gain": db})]
+
+
+@test(cases=("changed_while_closed", "late_device", "back_to_fallback", "volume", "manual_choice"))
+def right_preset(t, name):
+    """The preset of the device in use is loaded, and only when the device changes.
+    Issues 5598, 5318, 5275, 4729."""
+    kind = name.split(".")[1]
+    loads = lambda: s.log().count(".json")
+    with t.session() as s:
+        for d in ("speakers", "other") + (() if kind == "late_device" else ("headset",)):
+            s.add_device(d)
+        for preset, db in (("of speakers", -6), ("of headset", -9), ("fallback", -3), ("chosen", -20)):
+            s.write_preset(preset, gain(float(db)))
+        s.write_autoload("speakers", "of speakers")
+        s.write_autoload("headset", "of headset")
+        s.write_settings(StreamOutputs={"useDefaultOutputDevice": True}, EffectsPipelines=NO_INPUT,
+                         Window={"outputAutoloadingUsesFallback": True, "outputAutoloadingFallbackPreset": "fallback"})
+        s.set_default("sink", "speakers")
+        s.start()
+        wait_for("the preset of the speakers", lambda: last_preset(s) == "of speakers")
+        if kind == "changed_while_closed":
+            for device, preset in (("headset", "of headset"), ("other", "fallback"), ("speakers", "of speakers")) * 2:
+                s.stop()
+                s.set_default("sink", device)
+                s.start()
+                wait_for(f"the preset of {device}, it is {last_preset(s)}", lambda: last_preset(s) == preset, 5)
+                time.sleep(1)
+                check(last_preset(s) == preset, f"it changed later to {last_preset(s)}")
+        elif kind == "late_device":
+            for _ in range(5):
+                s.add_device("headset")
+                s.set_default("sink", "headset")
+                wait_for("the preset of the headset", lambda: last_preset(s) == "of headset", 5)
+                time.sleep(1.5)
+                check(last_preset(s) == "of headset", f"it changed later to {last_preset(s)}")
+                s.remove_device("headset")
+                s.set_default("sink", "other")
+                wait_for("the fallback preset", lambda: last_preset(s) == "fallback", 5)
+        elif kind == "back_to_fallback":
+            for device, preset in (("other", "fallback"), ("headset", "of headset"), ("other", "fallback"),
+                                   ("speakers", "of speakers")) * 2:
+                s.set_default("sink", device)
+                wait_for(f"the preset of {device}", lambda: last_preset(s) == preset, 5)
+        elif kind == "volume":
+            before = loads()
+            for v in range(20):
+                s.run("wpctl", "set-volume", str(s.graph().node("speakers")["id"]), str(0.5 + 0.02 * v))
+                time.sleep(0.1)
+            time.sleep(1.5)
+            check(loads() == before, "changing the volume loads the preset again")
+        elif kind == "manual_choice":
+            s.load_preset("chosen")
+            player = s.play(np.tile(audio.stereo(audio.tone(440, 2)), (3, 1)))
+            time.sleep(2)
+            s.add_device("something")
+            s.set_clock(force_quantum=512)
+            player.wait(15)
+            time.sleep(2)
+            check(last_preset(s) == "chosen", f"the preset of the user was replaced by {last_preset(s)}")
+        s.stop()
+
+
+@test(cases=("bypass", "preset", "killed"))
+def remembered(t, name):
+    """The last preset and the state of the effects are the same after a restart. Issues 4963, 4691."""
+    kind = name.split(".")[1]
+    with t.session() as s:
+        begin(s, {"one": gain(-6.0), "two": gain(-9.0)}, load="one")
+        for n in range(4):
+            if kind == "bypass":
+                state = "12"[n % 2]
+                s.command("--bypass", state)
+                wait_for("the change", lambda: s.ask("get_global_bypass\n") == state)
+                s.stop()
+                s.start()
+                time.sleep(1)
+                got = s.ask("get_global_bypass\n")
+                check(got == state, f"bypass was {state} and after the restart it is {got}")
+            else:
+                preset = ("two", "one")[n % 2]
+                s.load_preset(preset)
+                if kind == "killed":
+                    # The session ends without asking us to quit
+                    time.sleep(3)
+                    os.kill(s.app_pid(), 15)
+                    s.app.wait(10)
+                    wait_for("our nodes to be removed", lambda: not s.graph().ours())
+                else:
+                    s.stop()
+                s.start()
+                time.sleep(1)
+                check(last_preset(s) == preset, f"the preset was {preset} and after the restart it is {last_preset(s)}")
+        s.stop()
+
+
+@test()
+def preset_added_later(t, name):
+    """A preset copied to the folder while we are running can be loaded at once, and one that was changed is read
+    again. Issue 5256."""
+    signal = audio.stereo(audio.tone(1000, 1.2, -20))
+    change = lambda: audio.rms_db(audio.middle(s.capture(audio.padded(signal)))) - audio.rms_db(audio.middle(signal))
+    with t.session() as s:
+        begin(s, {"old": gain(-3.0)}, load="old")
+        for n, db in enumerate((-6.0, -12.0)):
+            s.write_preset(f"new{n}", gain(db))
+            r = s.command("-l", f"new{n}", check=False)
+            check(r.returncode == 0, f"the new preset is refused: {r.stdout.strip()}")
+            wait_for("the new preset", lambda: last_preset(s) == f"new{n}", 5)
+            time.sleep(1)
+            check(abs(change() - db) < 0.2, f"the new preset gives {change():.1f} dB and not {db}")
+        s.write_preset("new1", gain(-18.0))
+        s.command("-l", "new1")
+        time.sleep(1.5)
+        check(abs(change() + 18) < 0.2, f"the changed preset gives {change():.1f} dB and not -18")
+        s.stop()
+
+
+# 6. Window and resources
+
+
+@test(gui=True)
+def every_saved_page(t, name):
+    """The window opens on the page that was open the last time, with something to show in it. Issues 5456, 5459."""
+    with t.session() as s:
+        s.add_device("speakers")
+        s.add_device("headset")
+        s.add_device("mic", "Audio/Source/Virtual")
+        s.write_preset("p", [("equalizer#0", BOOST), ("compressor#0", COMPRESSOR)])
+        pages = [("outputPage", "generalPage", a) for a in ("streamsPage", "pluginsPage")]
+        pages += [("inputPage", "generalPage", a) for a in ("streamsPage", "pluginsPage")]
+        pages += [("pwPage", a, "streamsPage") for a in ("generalPage", "modulesPage", "clientsPage", "testSignalsPage")]
+        for page, pipewire, inner in pages:
+            s.write_settings(StreamOutputs={**OUTPUT, "visiblePage": inner, "plugins": "equalizer#0,compressor#0",
+                                            "visiblePlugin": "compressor#0"},
+                             StreamInputs={"visiblePage": inner, "plugins": "equalizer#0", "visiblePlugin": "equalizer#0"},
+                             EffectsPipelines={"enableInputPipeline": True},
+                             Window={"visiblePage": page, "visiblePipeWirePage": pipewire})
+            s.start()
+            time.sleep(2.5)
+            try:
+                s.check_alive()
+                names = Interface(s).names()
+                check(len(names) > 8, f"the window is almost empty: {names}")
+                if (page, pipewire) == ("pwPage", "generalPage"):
+                    for device in ("speakers", "headset", "mic"):
+                        check(any(device in n for n in names), f"the device {device} is not shown: {names}")
+                s.stop()
+            except Failure as e:
+                raise Failure(f"{page} {pipewire} {inner}: {e}") from None
+
+
+@test(gui=True)
+def window_load(t, name):
+    """The window does not need much of the processor, and nothing at all when it is hidden. Issue 4652."""
+    if has_memory_checker(t.binary):
+        from session import Skip
+        raise Skip("the memory checker is slow")
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", BOOST), ("compressor#0", COMPRESSOR)]}, load="p")
+
+        def used(seconds=5):
+            read = lambda: sum(int(x) for x in Path(f"/proc/{s.app_pid()}/stat").read_text().rsplit(")")[1].split()[11:13])
+            before = read()
+            time.sleep(seconds)
+            return (read() - before) / os.sysconf("SC_CLK_TCK") / seconds * 100
+
+        s.play(np.tile(audio.rich(10), (6, 1)))
+        time.sleep(2)
+        shown = used()
+        s.command("--hide-window")
+        time.sleep(2)
+        hidden = used()
+        t.note(f"{shown:.0f} % of a core with the window, {hidden:.0f} % without it")
+        check(hidden < 15, f"{hidden:.0f} % of a core is used without a window")
+        s.command()
+        time.sleep(3)
+        again = used()
+        check(again < shown * 1.6 + 5, f"after showing it again it needs {again:.0f} % and it was {shown:.0f} %")
+        s.stop()
