@@ -27,6 +27,7 @@
 #include <lv2/urid/urid.h>
 #include <sys/types.h>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <functional>
 #include <limits>
@@ -114,7 +115,11 @@ class Lv2Wrapper {
 
   void activate();
 
-  void run() const;
+  // Between connect_data_ports and run
+
+  void connect_port(const uint& index, void* data);
+
+  void run();
 
   void deactivate();
 
@@ -158,7 +163,22 @@ class Lv2Wrapper {
 
   const LilvPlugin* plugin = nullptr;
 
-  LilvInstance* instance = nullptr;
+  std::atomic<LilvInstance*> instance = nullptr;
+
+  /**
+   * The audio thread holds audio_mutex from connect_data_ports to run. So the
+   * instance can not be destroyed or replaced in the middle.
+   */
+
+  std::mutex audio_mutex;
+
+  std::unique_lock<std::mutex> audio_lock;
+
+  LilvInstance* instance_in_use = nullptr;
+
+  auto begin_use() -> LilvInstance*;
+
+  void end_use();
 
   bool instance_active = false;
 
@@ -201,7 +221,7 @@ class Lv2Wrapper {
 
   void create_ports();
 
-  void connect_control_ports();
+  void connect_control_ports(LilvInstance* new_instance);
 };
 
 }  // namespace lv2

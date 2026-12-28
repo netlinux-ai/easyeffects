@@ -90,7 +90,7 @@ class PluginBase : public QObject {
 
   pw_filter_state state = PW_FILTER_STATE_UNCONNECTED;
 
-  bool can_get_node_id = false;
+  std::atomic<bool> can_get_node_id = false;
 
   bool enable_probe = false;
 

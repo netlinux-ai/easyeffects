@@ -214,9 +214,9 @@ void Autotune::process(std::span<float>& left_in,
   atom_in_buf.seq.atom.type = lv2_wrapper->map_urid(LV2_ATOM__Sequence);
   atom_in_buf.seq.body.unit = 0;
   atom_in_buf.seq.body.pad = 0;
-  lilv_instance_connect_port(lv2_wrapper->get_instance(), atom_port_index, &atom_in_buf);
 
   lv2_wrapper->connect_data_ports(mono_span, right_in, left_out, right_out);
+  lv2_wrapper->connect_port(atom_port_index, &atom_in_buf);
   lv2_wrapper->run();
 
   // left_out now has the processed mono signal; copy to right_out

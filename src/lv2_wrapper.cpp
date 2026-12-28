@@ -31,6 +31,7 @@
 #include <lv2/ui/ui.h>
 #include <lv2/urid/urid.h>
 #include <sys/types.h>
+#include <algorithm>
 #include <array>
 #include <climits>
 #include <cmath>
@@ -317,18 +318,29 @@ auto Lv2Wrapper::create_instance(const uint& rate) -> bool {
   const auto features = std::to_array<const LV2_Feature*>(
       {&lv2_log_feature, &lv2_map_feature, &lv2_unmap_feature, &feature_options, static_features.data(), nullptr});
 
-  instance = lilv_plugin_instantiate(plugin, rate, features.data());
+  /**
+   * The audio thread may be waiting for this instance. It has to be complete
+   * before being visible.
+   */
 
-  if (instance == nullptr) {
+  auto* new_instance = lilv_plugin_instantiate(plugin, rate, features.data());
+
+  if (new_instance == nullptr) {
     util::warning(std::format("Failed to instantiate {}", plugin_uri));
 
     return false;
   }
 
-  connect_control_ports();
+  connect_control_ports(new_instance);
 
-  lilv_instance_activate(instance);
-  instance_active = true;
+  lilv_instance_activate(new_instance);
+
+  {
+    std::scoped_lock<std::mutex> audio_lock(audio_mutex);
+
+    instance = new_instance;
+    instance_active = true;
+  }
 
   if (reopen_ui) {
     reopen_ui = false;
@@ -360,24 +372,32 @@ void Lv2Wrapper::destroy_instance() {
     reopen_ui = true;
   }
 
+  LilvInstance* old_instance = nullptr;
+
+  {
+    // The audio thread stops using it here
+
+    std::scoped_lock<std::mutex> audio_lock(audio_mutex);
+
+    old_instance = instance.exchange(nullptr);
+  }
+
   if (instance_active) {
-    lilv_instance_deactivate(instance);
+    lilv_instance_deactivate(old_instance);
     instance_active = false;
   }
 
-  lilv_instance_free(instance);
-
-  instance = nullptr;
+  lilv_instance_free(old_instance);
 }
 
 auto Lv2Wrapper::get_instance() -> LilvInstance* {
-  return instance;
+  return instance.load();
 }
 
-void Lv2Wrapper::connect_control_ports() {
+void Lv2Wrapper::connect_control_ports(LilvInstance* new_instance) {
   for (auto& p : ports) {
     if (p.type == PortType::TYPE_CONTROL) {
-      lilv_instance_connect_port(instance, p.index, &p.value);
+      lilv_instance_connect_port(new_instance, p.index, &p.value);
     }
   }
 }
@@ -386,7 +406,14 @@ void Lv2Wrapper::connect_data_ports(std::span<float>& left_in,
                                     std::span<float>& right_in,
                                     std::span<float>& left_out,
                                     std::span<float>& right_out) {
+  auto* const instance = begin_use();
+
   if (instance == nullptr) {
+    // It is being replaced
+
+    std::ranges::copy(left_in, left_out.begin());
+    std::ranges::copy(right_in, right_out.begin());
+
     return;
   }
 
@@ -410,7 +437,14 @@ void Lv2Wrapper::connect_data_ports(std::span<float>& left_in,
                                     std::span<float>& right_out,
                                     std::span<float>& probe_left,
                                     std::span<float>& probe_right) {
+  auto* const instance = begin_use();
+
   if (instance == nullptr) {
+    // It is being replaced
+
+    std::ranges::copy(left_in, left_out.begin());
+    std::ranges::copy(right_in, right_out.begin());
+
     return;
   }
 
@@ -453,14 +487,46 @@ void Lv2Wrapper::activate() {
     return;
   }
 
-  lilv_instance_activate(instance);
+  lilv_instance_activate(instance.load());
 
   instance_active = true;
 }
 
-void Lv2Wrapper::run() const {
-  if (instance != nullptr) {
-    lilv_instance_run(instance, n_samples);
+void Lv2Wrapper::connect_port(const uint& index, void* data) {
+  if (instance_in_use != nullptr) {
+    lilv_instance_connect_port(instance_in_use, index, data);
+  }
+}
+
+void Lv2Wrapper::run() {
+  if (instance_in_use != nullptr) {
+    lilv_instance_run(instance_in_use, n_samples);
+  }
+
+  end_use();
+}
+
+auto Lv2Wrapper::begin_use() -> LilvInstance* {
+  end_use();
+
+  // The audio thread must not wait for the others
+
+  audio_lock = std::unique_lock<std::mutex>(audio_mutex, std::try_to_lock);
+
+  instance_in_use = audio_lock.owns_lock() ? instance.load() : nullptr;
+
+  if (instance_in_use == nullptr) {
+    end_use();
+  }
+
+  return instance_in_use;
+}
+
+void Lv2Wrapper::end_use() {
+  instance_in_use = nullptr;
+
+  if (audio_lock.owns_lock()) {
+    audio_lock.unlock();
   }
 }
 
@@ -471,7 +537,7 @@ void Lv2Wrapper::deactivate() {
     return;
   }
 
-  lilv_instance_deactivate(instance);
+  lilv_instance_deactivate(instance.load());
 
   instance_active = false;
 }
