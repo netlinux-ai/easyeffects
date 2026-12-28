@@ -371,14 +371,16 @@ class Session:
         """Send several messages at once, and wait until all of them have been read."""
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
             c.settimeout(20)
-            c.connect(str(self.root / "run/EasyEffectsServer"))
-            c.sendall((text + "get_global_bypass\n").encode())
             try:
+                c.connect(str(self.root / "run/EasyEffectsServer"))
+                c.sendall((text + "get_global_bypass\n").encode())
                 c.recv(100)
             except TimeoutError:
                 raise Failure(f"no answer in 20 s after {text[:100]!r}") from None
-            except ConnectionResetError:
-                pass  # check_alive explains it better
+            except ConnectionError:
+                time.sleep(0.2)
+                self.check_alive()  # it explains why there is nobody there
+                raise
 
     def dump(self, name):
         """Keep the state of PipeWire next to the logs."""

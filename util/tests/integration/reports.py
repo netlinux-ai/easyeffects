@@ -269,6 +269,31 @@ def quick_changes(t, name):
 
 
 @test()
+def noise_remover(t, name):
+    """The Deep Noise Remover can be removed right after it was added. It has a thread of its own that is still working
+    then. Issue 4979."""
+    rng = random.Random(t.seed)
+    with t.session() as s:
+        begin(s, {"with": [("deepfilternet#0", {})], "without": [("equalizer#0", BOOST)]})
+        s.play(np.tile(audio.rich(10), (12, 1)))
+        end, n = time.monotonic() + 80 * max(t.minutes, 0.5), 0
+        while time.monotonic() < end:
+            s.send("load_preset:output:with\n")
+            time.sleep(rng.choice((0.05, 0.15, 0.3, 0.6)))
+            s.send("load_preset:output:without\n")
+            time.sleep(rng.choice((0.05, 0.3)))
+            if s.missing_plugin():
+                from session import Skip
+                raise Skip("the plugin is not installed")
+            n += 1
+            if s.app.poll() is not None:
+                t.note(f"after {n} times")
+            s.check_alive()
+        t.note(f"{n} times")
+        s.stop()
+
+
+@test()
 def restart_after_kill(t, name):
     """It starts again after it was killed, and has its settings. Issues 4958, 4974, 4941."""
     signal = audio.stereo(audio.tone(1000, 1.5, -20))

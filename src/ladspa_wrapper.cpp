@@ -153,7 +153,13 @@ LadspaWrapper::LadspaWrapper(const std::string& plugin_filename, const std::stri
 
     path.append(plugin_filename);
 
-    void* dl_handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    /**
+     * Never unload the library. The threads of the plugin may still be running
+     * for a moment after its instance is destroyed. The one of DeepFilterNet
+     * does, and it crashed when its code was removed from memory (issue #4979).
+     */
+
+    void* dl_handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
 
     if (dl_handle == nullptr) {
       continue;
