@@ -30,6 +30,7 @@
 #include <spa/utils/dict.h>
 #include <spa/utils/hook.h>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -92,7 +93,15 @@ class NodeManager : public QObject {
     spa_hook object_listener{};
 
     pw::NodeInfo* nd_info{};
+
+    std::chrono::steady_clock::time_point added;
   };
+
+  /**
+   * Link a stream to our device, unless the user or another program have moved
+   * it to a different one while it was playing or recording.
+   */
+  void take_stream(const NodeData& nd, const NodeInfo& our_device, const QString& device_in_use) const;
 
   inline static bool exiting = false;
 

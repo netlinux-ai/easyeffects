@@ -19,6 +19,8 @@
 
 #pragma once
 
+#include <QString>
+
 namespace tags::pipewire {
 
 inline constexpr auto ee_source_name = "easyeffects_source";
@@ -50,6 +52,12 @@ inline constexpr auto output_stream = "Stream/Output/Audio";
 inline constexpr auto ee_sink = "EE/Audio/Sink";
 
 inline constexpr auto ee_source = "EE/Audio/Source";
+
+// Whether a device can be a microphone. Sinks also have output ports, with what they are playing.
+
+inline auto is_source(const QString& media_class) -> bool {
+  return media_class == source || media_class == virtual_source || media_class == duplex;
+}
 
 }  // namespace tags::pipewire::media_class
 

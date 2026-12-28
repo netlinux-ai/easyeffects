@@ -221,6 +221,12 @@ class Session:
         self.run("pw-metadata", "0", f"default.configured.audio.{kind}", json.dumps({"name": name}),
                  "Spa:String:JSON")
 
+    def default(self, kind):
+        """The device that the session manager has chosen, that may not be the one that was asked for."""
+        text = self.run("pw-metadata", "0", f"default.audio.{kind}").stdout
+        found = re.search(r'value:\'\{\s*"name":\s*"([^"]*)"', text)
+        return found and found[1]
+
     def set_clock(self, **values):
         for key, value in values.items():
             self.run("pw-metadata", "-n", "settings", "0", f"clock.{key.replace('_', '-')}", str(value))

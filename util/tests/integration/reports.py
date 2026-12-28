@@ -629,6 +629,17 @@ def two_cards(t, name):
                     if n % 3:
                         time.sleep(rng.uniform(0, 0.3))
                         continue  # the user changes their mind quickly
+                    # WirePlumber can lose the second of two quick changes
+                    end = time.monotonic() + 6
+                    while s.default("sink") != out or s.default("source") != mic:
+                        check(time.monotonic() < end, "the session manager does not accept the devices")
+                        time.sleep(0.3)
+                        for kind, device, other in (("sink", out, "dac"), ("source", mic, "mic")):
+                            if s.default(kind) != device:
+                                s.set_default(kind, other + ("2" if device.endswith("1") else "1"))
+                                time.sleep(0.3)
+                                s.set_default(kind, device)
+                                time.sleep(0.3)
                     where = lambda: [d for d in ("dac1", "dac2") if s.graph().reaches("test_player", d)]
                     which = lambda: [d for d in ("mic1", "mic2") if s.graph().reaches(d, SOURCE)]
                     wait_for(f"the sound in {out}, it is in {where()}", lambda: where() == [out], 6)

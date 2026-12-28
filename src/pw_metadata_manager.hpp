@@ -29,7 +29,10 @@
 #include <spa/utils/defs.h>
 #include <spa/utils/hook.h>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <map>
+#include <string>
 
 namespace pw {
 
@@ -53,6 +56,20 @@ class MetadataManager : public QObject {
 
   void destroy_metadata();
 
+  // Where a stream has to be linked to, and when that was decided
+
+  struct Target {
+    std::string value;
+
+    std::chrono::steady_clock::time_point time;
+  };
+
+  // To be used only in PipeWire's thread. It returns null if the stream does not have a target.
+
+  [[nodiscard]] auto get_target(uint32_t stream_id) const -> const Target*;
+
+  void forget_target(uint32_t stream_id);
+
   [[nodiscard]] auto default_sink_is_easyeffects_sink() const -> bool {
     return default_sink_is_easyeffects_sink_value.load(std::memory_order_relaxed);
   }
@@ -69,6 +86,8 @@ class MetadataManager : public QObject {
 
  private:
   pw_metadata* metadata = nullptr;
+
+  std::map<uint32_t, Target> targets;
 
   std::atomic_bool default_sink_is_easyeffects_sink_value = false;
   std::atomic_bool default_source_is_easyeffects_source_value = false;

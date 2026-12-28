@@ -52,6 +52,8 @@ auto MetadataManager::register_metadata(pw_registry* registry, uint32_t id, cons
         util::debug("A new default metadata is available. We will use it");
 
         spa_hook_remove(&metadata_listener);
+
+        targets.clear();
       }
 
       metadata = static_cast<pw_metadata*>(pw_registry_bind(registry, id, type, PW_VERSION_METADATA, 0));
@@ -85,6 +87,14 @@ auto MetadataManager::on_metadata_property(void* data,
   const std::string str_type = (type != nullptr) ? type : "";
 
   util::debug(std::format("New metadata property: {}, {}, {}, {}", id, str_key, str_type, str_value));
+
+  if (id != PW_ID_CORE && (key == nullptr || str_key == "target.object")) {
+    if (str_value.empty() || str_value == "-1") {
+      mm->targets.erase(id);
+    } else {
+      mm->targets[id] = {.value = str_value, .time = std::chrono::steady_clock::now()};
+    }
+  }
 
   // Default devices are global metadata. Per-node properties must not change
   // the state used to select our output/input device.
@@ -182,6 +192,16 @@ void MetadataManager::clear_property(uint32_t id, const char* key) const {
   }
 
   pw_metadata_set_property(metadata, id, key, nullptr, nullptr);  // NOLINT
+}
+
+auto MetadataManager::get_target(uint32_t stream_id) const -> const Target* {
+  const auto it = targets.find(stream_id);
+
+  return it != targets.end() ? &it->second : nullptr;
+}
+
+void MetadataManager::forget_target(uint32_t stream_id) {
+  targets.erase(stream_id);
 }
 
 void MetadataManager::destroy_metadata() {

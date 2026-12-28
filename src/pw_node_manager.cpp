@@ -47,6 +47,7 @@
 #include <spa/utils/type.h>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <format>
@@ -226,6 +227,7 @@ auto NodeManager::registerNode(pw_registry* registry, uint32_t id, const char* t
   nd->nm = this;
 
   nd->nd_info = new pw::NodeInfo();
+  nd->added = std::chrono::steady_clock::now();
 
   nd->nd_info->proxy = proxy;
   nd->nd_info->serial = serial;
@@ -517,23 +519,13 @@ void NodeManager::onNodeInfo(void* object, const pw_node_info* info) {
 
     if (DbMain::processAllOutputs() && !nd->nd_info->is_blocklisted &&
         !settings.output_sink_blocklist.contains(settings.output_device)) {
-      // target.node for backward compatibility with old PW session managers
-      nm->metadata_manager.set_property(nd->nd_info->id, "target.node", "Spa:Id",
-                                        util::to_string(nm->ee_sink_node.id).c_str());
-
-      nm->metadata_manager.set_property(nd->nd_info->id, "target.object", "Spa:Id",
-                                        util::to_string(nm->ee_sink_node.serial).c_str());
+      nm->take_stream(*nd, nm->ee_sink_node, settings.output_device);
     }
   };
 
   auto connect_to_ee_source = [&] {
     if (models::Nodes::should_process_inputs() && !nd->nd_info->is_blocklisted) {
-      // target.node for backward compatibility with old PW session managers
-      nm->metadata_manager.set_property(nd->nd_info->id, "target.node", "Spa:Id",
-                                        util::to_string(nm->ee_source_node.id).c_str());
-
-      nm->metadata_manager.set_property(nd->nd_info->id, "target.object", "Spa:Id",
-                                        util::to_string(nm->ee_source_node.serial).c_str());
+      nm->take_stream(*nd, nm->ee_source_node, stream_settings().input_device);
     }
   };
 
@@ -591,6 +583,46 @@ void NodeManager::onNodeInfo(void* object, const pw_node_info* info) {
 
   // const struct spa_dict_item* item = nullptr;
   // spa_dict_for_each(item, info->props) printf("\t\t%s: \"%s\"\n", item->key, item->value);
+}
+
+void NodeManager::take_stream(const NodeData& nd, const NodeInfo& our_device, const QString& device_in_use) const {
+  using namespace std::chrono_literals;
+
+  const auto id = nd.nd_info->id;
+
+  if (const auto* target = metadata_manager.get_target(id); target != nullptr) {
+    uint64_t serial = 0U;
+
+    const auto is_number = util::str_to_num(target->value, serial);
+
+    if (is_number ? serial == our_device.serial : target->value == our_device.name.toStdString()) {
+      return;  // it is already ours
+    }
+
+    /**
+     * When a stream is new the session manager gives it the device that it had
+     * the last time, and we take it from there. But what happens later is a
+     * decision of the user, or of another program (issue #5465). Unless the
+     * destination is the device where our output goes, or it is gone.
+     */
+
+    if (target->time - nd.added > 1500ms) {
+      const auto nodes = model_nodes.get_list();
+
+      const auto node = std::ranges::find_if(nodes, [&](const auto& n) {
+        return is_number ? n.serial == serial : n.name.toStdString() == target->value;
+      });
+
+      if (node != nodes.end() && node->name != device_in_use) {
+        return;
+      }
+    }
+  }
+
+  // target.node for backward compatibility with old PW session managers
+  metadata_manager.set_property(id, "target.node", "Spa:Id", util::to_string(our_device.id).c_str());
+
+  metadata_manager.set_property(id, "target.object", "Spa:Id", util::to_string(our_device.serial).c_str());
 }
 
 void NodeManager::onNodeParam(void* data,
@@ -729,6 +761,8 @@ void NodeManager::onDestroyNodeProxy(void* data) {
   const auto serial = nd->nd_info->serial;
 
   nm->model_nodes.remove_by_serial(serial);
+
+  nm->metadata_manager.forget_target(nd->nd_info->id);
 
   util::debug(std::format("{} {} {} has been removed", nd->nd_info->media_class.toStdString(), nd->nd_info->id,
                           nd->nd_info->name.toStdString()));

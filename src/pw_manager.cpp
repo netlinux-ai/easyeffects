@@ -240,6 +240,19 @@ Manager::Manager(QObject* parent)
   auto* default_devices = new QObject(this);
 
   connect(&metadata_manager, &MetadataManager::defaultSourceChanged, default_devices, [&](const QString& name) {
+    /**
+     * Without a microphone the session manager offers what the speakers are
+     * playing as the default source. If we used it everybody in a call would
+     * hear it.
+     */
+
+    if (const auto node = model_nodes.get_node_by_name(name);
+        node.serial != SPA_ID_INVALID && !tags::pipewire::media_class::is_source(node.media_class)) {
+      util::debug(std::format("The default source {} is not a microphone. Ignoring it", name.toStdString()));
+
+      return;
+    }
+
     defaultInputDeviceName = name;
 
     if (DbStreamInputs::useDefaultInputDevice() || DbStreamInputs::inputDevice().isEmpty()) {

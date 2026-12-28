@@ -357,6 +357,15 @@ void StreamInputEffects::connect_filters() {
     return;
   }
 
+  if (!tags::pipewire::media_class::is_source(input_device.media_class)) {
+    // Never let the applications that record hear what the speakers are playing
+
+    util::warning(std::format("The input device {} is not a microphone. Aborting the link",
+                              input_device.name.toStdString()));
+
+    return;
+  }
+
   const auto list = DbMain::bypass() ? QStringList() : DbStreamInputs::plugins();
 
   auto mic_linked = false;
