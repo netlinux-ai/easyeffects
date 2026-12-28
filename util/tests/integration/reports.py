@@ -713,19 +713,22 @@ def old_sound_after_pause(t, name):
             effects = {e: p for e, p in EFFECTS.items() if e not in (*special, "deepfilternet", "harmonizer")}
             effects = dict(list(effects.items())[int(kind[-1]) - 1::3])
         begin(s, {e: [(f"{e}#0", p)] for e, p in effects.items()})
-        clock = audio.seconds(1)
-        before = audio.stereo(0.3 * np.sin(2 * np.pi * 440 * clock))  # it ends suddenly, like when a track is changed
+        s.start_pulse()
+        browser = s.browser()  # it plays 440 Hz in the left channel
         after = audio.stereo(audio.tone(3000, 1, -50))
         for e in effects:
             s.load_preset(e)
             for pause in (0.6, 1.5):
-                s.play(before, wait=True)
+                browser.play()
+                time.sleep(1.3)
+                browser.pause()
                 time.sleep(pause)
                 out = s.capture(after)
                 level = max((audio.level_at(out[i:i + 4800, 0], 440) for i in range(0, len(out) - 4800, 2400)),
                             default=-240)
                 if level > -70:
                     heard.append(f"{e} {level:.0f} dB after {pause} s")
+        browser.quit()
         s.stop()
     check(not heard, f"the old sound was heard: {', '.join(heard)}")
 
