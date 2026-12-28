@@ -116,6 +116,51 @@ def device_churn(t, name):
         s.stop()
 
 
+@test(gui=True, cases=("clients", "players", "devices"))
+def lists_change_while_shown(t, name):
+    """The window shows lists while programs, players or devices come and go very quickly. Issues 5293, 5301."""
+    kind = name.split(".")[1]
+    page = {"clients": {"visiblePage": 2, "visiblePipeWirePage": 2}, "devices": {"visiblePage": 2},
+            "players": {"visiblePage": 0}}[kind]
+    with t.session() as s:
+        s.add_device("speakers")
+        s.write_settings(StreamOutputs={"useDefaultOutputDevice": True, **({"visiblePage": 0} if kind == "players" else {})},
+                         EffectsPipelines=NO_INPUT, Window=page)
+        silence = s.root / "short.wav"
+        audio.write(silence, np.zeros((4800, 2)))
+        s.start()
+        s.start_pulse()
+        time.sleep(1.5)
+        commands = {
+            "clients": ["pw-cli", "info", "0"],
+            "devices": ["pw-cli", "create-node", "adapter", "{ factory.name=support.null-audio-sink node.name=churn "
+                        "media.class=Audio/Sink audio.position=[FL FR] }"],
+            "players": ["pw-play", str(silence)]}[kind]
+        stop, made = threading.Event(), [0]
+
+        def churn():
+            while not stop.is_set():
+                s.run(*commands, check=False)
+                made[0] += 1
+
+        workers = [threading.Thread(target=churn) for _ in range(4)]
+        for w in workers:
+            w.start()
+        try:
+            end = time.monotonic() + 40 * max(t.minutes, 0.5)
+            while time.monotonic() < end:
+                time.sleep(0.2)
+                s.check_alive()
+        finally:
+            stop.set()
+            for w in workers:
+                w.join()
+        t.note(f"{made[0]} times")
+        check(made[0] > 50, f"only {made[0]} changes")
+        s.run("import", "-window", "root", str(s.artifacts / "window.png"), check=False)
+        s.stop()
+
+
 @test()
 def noise_models(t, name):
     """Damaged models of the Noise Reduction are refused. Issue 4748."""
