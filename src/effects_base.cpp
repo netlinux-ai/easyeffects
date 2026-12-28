@@ -412,7 +412,9 @@ void EffectsBase::clear_old_sound_soon() {
       util::debug("The applications have paused. Removing the old sound from our effects.");
 
       for (const auto& [name, plugin] : plugins) {
-        if (plugin != nullptr && names.contains(name.section('#', 0, 0))) {
+        // Clearing an effect closes its native window for a moment
+
+        if (plugin != nullptr && !plugin->hasNativeUi() && names.contains(name.section('#', 0, 0))) {
           plugin->clear_old_sound();
         }
       }

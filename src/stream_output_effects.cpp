@@ -305,7 +305,14 @@ void StreamOutputEffects::connect_filters() {
 
     node->set_steps(steps);
 
-    // The effects left out are not in use anymore. Remove their old audio.
+    /**
+     * The effects that are not in the list go away first. Clearing them would
+     * open their native windows again just before they are destroyed.
+     */
+
+    remove_unused_filters();
+
+    // The other ones left out are not in use for now. Remove their old audio.
 
     for (const auto& plugin : plugins | std::views::values) {
       if (plugin != nullptr && std::ranges::find(steps, plugin.get()) == steps.end()) {
@@ -314,8 +321,6 @@ void StreamOutputEffects::connect_filters() {
         plugin->clear_data();
       }
     }
-
-    remove_unused_filters();
 
     if (list_proxies.empty()) {
       for (int n = 0; pm->count_node_ports(node->get_node_id()) < 4U; n++) {
@@ -484,13 +489,13 @@ void StreamOutputEffects::disconnect_filters() {
     for (const auto& plugin : plugins | std::views::values) {
       if (plugin != nullptr) {
         plugin->unlink_probe();
-
-        plugin->clear_data();
       }
     }
   }
 
   remove_links();
+
+  remove_unused_filters();
 
   const auto selected_plugins_list = DbMain::bypass() ? QStringList() : DbStreamOutputs::plugins();
 
@@ -508,8 +513,6 @@ void StreamOutputEffects::disconnect_filters() {
 
     plugin->clear_data();
   }
-
-  remove_unused_filters();
 
   filtersLinked = false;
 

@@ -1274,7 +1274,10 @@ def community_preset(t, name):
 def native_windows(t, name):
     """The window that a plugin brings opens, closes, and does not hurt when its effect is removed. Issue 5531."""
     idle = name.endswith("idle")
-    windows = lambda: s.run("xdotool", "search", "--onlyvisible", "--name", ".", check=False).stdout.split()
+    # The plugins of LSP also open a window with news
+    ours = ("", "Easy Effects", "Update notification")
+    windows = lambda: [w for w in (s.run("xdotool", "getwindowname", i, check=False).stdout.strip() for i in s.run(
+        "xdotool", "search", "--onlyvisible", "--name", ".", check=False).stdout.split()) if w not in ours]
     failed = []
     with t.session() as s:
         effects = ("gate", "equalizer", "filter", "compressor", "limiter")
@@ -1284,18 +1287,18 @@ def native_windows(t, name):
         ui.click("Output")
         if not idle:
             s.play(np.tile(audio.rich(10), (12, 1)))
-        for e in effects:
+        for e in effects * 2:
             s.load_preset(e)
-            time.sleep(1)
-            before = len(windows())
-            ui.click("Show native window", 2)
-            opened = len(windows()) > before
-            if not opened:
-                failed.append(e)
+            time.sleep(0.7)
+            ui.click("Show native window", 0.5)
+            try:
+                wait_for("the window", windows, 4)
+            except Failure:
+                failed.append(f"{e} (not opened)")
             s.load_preset("none")
-            time.sleep(1)
-            s.check_alive()
-            if opened and len(windows()) > before:
-                failed.append(f"{e} stays open")
+            try:
+                wait_for("the window to be closed", lambda: not windows(), 4)
+            except Failure:
+                failed.append(f"{e} (still open)")
         s.stop()
     check(not failed, f"the native window did not work for {', '.join(failed)}")

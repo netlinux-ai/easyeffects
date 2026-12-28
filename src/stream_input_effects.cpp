@@ -465,6 +465,8 @@ void StreamInputEffects::connect_filters() {
 void StreamInputEffects::disconnect_filters() {
   remove_links();
 
+  remove_unused_filters();
+
   const auto selected_plugins_list =
       (DbMain::bypass() || !DbMain::enableInputPipeline()) ? QStringList() : DbStreamInputs::plugins();
 
@@ -484,8 +486,6 @@ void StreamInputEffects::disconnect_filters() {
   }
 
   set_listen_to_mic(false);
-
-  remove_unused_filters();
 
   filtersLinked = false;
 
