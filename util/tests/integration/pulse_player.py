@@ -7,6 +7,7 @@ play and quit.
 
 import ctypes
 import math
+import os
 import sys
 from array import array
 
@@ -91,7 +92,7 @@ print("ready", flush=True)
 for line in sys.stdin:
     order = line.strip()
     if order == "quit":
-        break
+        os._exit(0)  # without waiting for the thread of the library
     lock(loop)
     cork(stream, int(order == "pause"), None, None)
     unlock(loop)
