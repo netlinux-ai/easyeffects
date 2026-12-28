@@ -434,3 +434,29 @@ def one_device_at_a_time(t, name):
         first.quit()
         check(not twice, f"the sound went to two devices in {twice} of {samples} looks")
         s.stop()
+
+
+@test()
+def both_channels_linked(t, name):
+    """Both channels are linked to a device that has just appeared. Its ports do not arrive at the same time.
+    Issues 5291, 5052, 4998."""
+    missing, times = [], int(80 * max(t.minutes, 0.5))
+    with t.session() as s:
+        s.add_device("other")
+        s.write_settings(StreamOutputs={"useDefaultOutputDevice": False, "outputDevice": "headset"},
+                         EffectsPipelines=NO_INPUT)
+        s.start()
+        s.play(np.tile(audio.stereo(audio.tone(440, 5, -20)), (60, 1)))
+        for n in range(times):
+            s.run("pw-cli", "create-node", "adapter", "{ factory.name=support.null-audio-sink node.name=headset "
+                  "media.class=Audio/Sink object.linger=true audio.position=[FL FR] }")
+            linked = lambda: {x[3] for x in s.graph().port_links if x[2] == "headset"}
+            try:
+                wait_for("the links", lambda: linked() == {"playback_FL", "playback_FR"}, 4, 0.05)
+            except Failure:
+                missing.append(f"{n}: {sorted(linked()) or 'nothing'}")
+            s.remove_device("headset")
+            s.check_alive()
+        t.note(f"{times} times")
+        s.stop()
+    check(not missing, f"{len(missing)} of {times} without both channels: {missing[:4]}")
