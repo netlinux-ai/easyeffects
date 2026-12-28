@@ -237,6 +237,37 @@ def every_control(t, name):
         s.stop()
 
 
+@test(cases=("1", "2", "3"))
+def quick_changes(t, name):
+    """Effects are added and removed quickly, one right after the other, while there is sound. Issues 4978, 4979, 5118,
+    4974."""
+    group = {"1": ("deepfilternet", "equalizer", "crystalizer", "autotune"),
+             "2": ("limiter", "convolver", "reverb", "autogain"), "3": ("gate", "speex", "rnnoise", "pitch")}[name[-1]]
+    rng = random.Random(t.seed)
+    presets = {"p0": []}
+    for n in range(1, 8):
+        presets[f"p{n}"] = [(f"{e}#0", EFFECTS.get(e, {})) for i, e in enumerate(group) if n + 1 >> i & 1]
+    with t.session() as s:
+        begin(s, presets)
+        s.start_pulse()
+        s.play(np.tile(audio.rich(10), (12, 1)))
+        end, n = time.monotonic() + 60 * max(t.minutes, 0.5), 0
+        while time.monotonic() < end:
+            s.send(f"load_preset:output:p{rng.randrange(8)}\n")
+            time.sleep(rng.choice((0.02, 0.1, 0.4)))
+            if n % 5 == 0:
+                # The rate and the size of the blocks change in bursts
+                s.set_clock(force_rate=rng.choice((0, 44100, 48000)))
+                s.set_clock(force_quantum=rng.choice((0, 256, 1024)))
+            if n % 7 == 0:
+                s.send("toggle_global_bypass\ntoggle_global_bypass\n")
+            s.check_alive()
+            n += 1
+        s.set_clock(force_rate=0, force_quantum=0)
+        t.note(f"{n} changes, seed {t.seed}{'' if not s.missing_plugin() else ', some effects are not installed'}")
+        s.stop()
+
+
 @test()
 def restart_after_kill(t, name):
     """It starts again after it was killed, and has its settings. Issues 4958, 4974, 4941."""
