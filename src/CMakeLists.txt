@@ -256,6 +256,7 @@ target_sources(easyeffects PRIVATE
     stereo_tools_preset.cpp
     stream_input_effects.cpp
     stream_output_effects.cpp
+    stream_settings.cpp
     tags_plugin_name.cpp
     test_signals.cpp
     util.cpp

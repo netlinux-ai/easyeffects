@@ -58,6 +58,7 @@
 #include <spa/utils/type.h>
 #include <sys/types.h>
 #include <QCoreApplication>
+#include <QEvent>
 #include <QString>
 #include <QTimer>
 #include <chrono>
@@ -85,6 +86,7 @@
 #include "pw_node_manager.hpp"
 #include "pw_objects.hpp"
 #include "single_node.hpp"
+#include "stream_settings.hpp"
 #include "tags_pipewire.hpp"
 #include "util.hpp"
 #include "virtual_source.hpp"
@@ -226,7 +228,18 @@ Manager::Manager(QObject* parent)
       client_manager(ClientManager(core, thread_loop, model_clients)),
       device_manager(DeviceManager(list_devices)),
       worker(new PwWorker) {
-  connect(&metadata_manager, &MetadataManager::defaultSourceChanged, [&](const QString& name) {
+  watch_stream_settings(this);
+
+  /**
+   * The next two signals are emitted by PipeWire's thread. The settings can be
+   * changed only in the main one. So the functions below have to be called
+   * there. The receiver is an object of its own because we want to deal with
+   * its events before leaving this constructor.
+   */
+
+  auto* default_devices = new QObject(this);
+
+  connect(&metadata_manager, &MetadataManager::defaultSourceChanged, default_devices, [&](const QString& name) {
     defaultInputDeviceName = name;
 
     if (DbStreamInputs::useDefaultInputDevice() || DbStreamInputs::inputDevice().isEmpty()) {
@@ -236,7 +249,7 @@ Manager::Manager(QObject* parent)
     Q_EMIT defaultInputDeviceNameChanged();
   });
 
-  connect(&metadata_manager, &MetadataManager::defaultSinkChanged, [&](const QString& name) {
+  connect(&metadata_manager, &MetadataManager::defaultSinkChanged, default_devices, [&](const QString& name) {
     defaultOutputDeviceName = name;
 
     if (DbStreamOutputs::useDefaultOutputDevice() || DbStreamOutputs::outputDevice().isEmpty()) {
@@ -556,8 +569,8 @@ Manager::Manager(QObject* parent)
 
         for (const auto& node : model_nodes.get_list()) {
           if (node.media_class == tags::pipewire::media_class::output_stream) {
-            if (DbMain::processAllOutputs() && !node.is_blocklisted &&
-                !DbMain::outputSinkBlocklist().contains(DbStreamOutputs::outputDevice())) {
+            if (const auto settings = stream_settings(); DbMain::processAllOutputs() && !node.is_blocklisted &&
+                                                         !settings.output_sink_blocklist.contains(settings.output_device)) {
               connectStreamOutput(node.id);
             }
           } else if (node.media_class == tags::pipewire::media_class::input_stream &&
@@ -567,6 +580,20 @@ Manager::Manager(QObject* parent)
         }
       },
       Qt::QueuedConnection);
+
+  /**
+   * The effects pipelines are created next, and they need to know which are the
+   * default devices. It takes two answers of the server: the first one brings
+   * the list of objects and the second one what is inside of them.
+   */
+
+  for (int n = 0; n < 2; n++) {
+    lock();
+
+    sync_wait_unlock();
+  }
+
+  QCoreApplication::sendPostedEvents(default_devices, QEvent::MetaCall);
 }
 
 Manager::~Manager() {

@@ -70,7 +70,10 @@ auto ModuleManager::register_module(pw_registry* registry, uint32_t id, const ch
 
   util::spa_dict_get_string(props, PW_KEY_MODULE_NAME, m_info.name);
 
-  model_modules.append(m_info);
+  // This is PipeWire's thread. The models can be changed only in the main one, where the window is showing them
+
+  QMetaObject::invokeMethod(
+      &model_modules, [&model = model_modules, m_info] { model.append(m_info); }, Qt::QueuedConnection);
 
   return true;
 }
@@ -78,31 +81,47 @@ auto ModuleManager::register_module(pw_registry* registry, uint32_t id, const ch
 void ModuleManager::on_module_info(void* object, const struct pw_module_info* info) {
   auto* const md = static_cast<proxy_data*>(object);
 
-  auto list = md->mm->model_modules.get_list();
+  const auto has_props = info->props != nullptr;
 
-  for (int n = 0; n < list.size(); n++) {
-    if (list[n].id == info->id) {
-      if (info->props != nullptr) {
-        QString description;
+  QString description;
+  QString version;
+  QString filename;
 
-        util::spa_dict_get_string(info->props, PW_KEY_MODULE_DESCRIPTION, description);
+  if (has_props) {
+    util::spa_dict_get_string(info->props, PW_KEY_MODULE_DESCRIPTION, description);
 
-        md->mm->model_modules.update_field(n, pw::models::Modules::Roles::Description, description);
-
-        QString version;
-
-        util::spa_dict_get_string(info->props, PW_KEY_MODULE_VERSION, version);
-
-        md->mm->model_modules.update_field(n, pw::models::Modules::Roles::Version, version);
-      }
-
-      if (info->filename != nullptr) {
-        md->mm->model_modules.update_field(n, pw::models::Modules::Roles::Filename, info->filename);
-      }
-
-      break;
-    }
+    util::spa_dict_get_string(info->props, PW_KEY_MODULE_VERSION, version);
   }
+
+  if (info->filename != nullptr) {
+    filename = info->filename;
+  }
+
+  QMetaObject::invokeMethod(
+      &md->mm->model_modules,
+      [&model = md->mm->model_modules, id = info->id, has_props, description, version, filename] {
+        using Roles = pw::models::Modules::Roles;
+
+        const auto list = model.get_list();
+
+        for (int n = 0; n < list.size(); n++) {
+          if (list[n].id != id) {
+            continue;
+          }
+
+          if (has_props) {
+            model.update_field(n, Roles::Description, description);
+            model.update_field(n, Roles::Version, version);
+          }
+
+          if (!filename.isEmpty()) {
+            model.update_field(n, Roles::Filename, filename);
+          }
+
+          break;
+        }
+      },
+      Qt::QueuedConnection);
 }
 
 void ModuleManager::on_removed_proxy(void* data) {
@@ -123,7 +142,9 @@ void ModuleManager::on_destroy_module_proxy(void* data) {
 
   spa_hook_remove(&md->proxy_listener);
 
-  md->mm->model_modules.remove_by_id(md->id);
+  QMetaObject::invokeMethod(
+      &md->mm->model_modules, [&model = md->mm->model_modules, id = md->id] { model.remove_by_id(id); },
+      Qt::QueuedConnection);
 }
 
 }  // namespace pw

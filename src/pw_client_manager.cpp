@@ -68,7 +68,10 @@ auto ClientManager::register_client(pw_registry* registry, uint32_t id, const ch
 
   pw::ClientInfo c_info{.id = id, .serial = serial, .name = "", .access = "", .api = ""};
 
-  model_clients.append(c_info);
+  // This is PipeWire's thread. The models can be changed only in the main one, where the window is showing them
+
+  QMetaObject::invokeMethod(
+      &model_clients, [&model = model_clients, c_info] { model.append(c_info); }, Qt::QueuedConnection);
 
   return true;
 }
@@ -76,27 +79,38 @@ auto ClientManager::register_client(pw_registry* registry, uint32_t id, const ch
 void ClientManager::on_client_info(void* object, const struct pw_client_info* info) {
   auto* const cd = static_cast<proxy_data*>(object);
 
-  auto list = cd->cm->model_clients.get_list();
-
-  for (int n = 0; n < list.size(); n++) {
-    if (list[n].id == info->id && info->props != nullptr) {
-      QString name;
-      QString access;
-      QString api;
-
-      util::spa_dict_get_string(info->props, PW_KEY_APP_NAME, name);
-
-      util::spa_dict_get_string(info->props, PW_KEY_ACCESS, access);
-
-      util::spa_dict_get_string(info->props, PW_KEY_CLIENT_API, api);
-
-      cd->cm->model_clients.update_field(n, pw::models::Clients::Roles::Name, name);
-      cd->cm->model_clients.update_field(n, pw::models::Clients::Roles::Access, access);
-      cd->cm->model_clients.update_field(n, pw::models::Clients::Roles::Api, api);
-
-      break;
-    }
+  if (info->props == nullptr) {
+    return;
   }
+
+  QString name;
+  QString access;
+  QString api;
+
+  util::spa_dict_get_string(info->props, PW_KEY_APP_NAME, name);
+
+  util::spa_dict_get_string(info->props, PW_KEY_ACCESS, access);
+
+  util::spa_dict_get_string(info->props, PW_KEY_CLIENT_API, api);
+
+  QMetaObject::invokeMethod(
+      &cd->cm->model_clients,
+      [&model = cd->cm->model_clients, id = info->id, name, access, api] {
+        using Roles = pw::models::Clients::Roles;
+
+        const auto list = model.get_list();
+
+        for (int n = 0; n < list.size(); n++) {
+          if (list[n].id == id) {
+            model.update_field(n, Roles::Name, name);
+            model.update_field(n, Roles::Access, access);
+            model.update_field(n, Roles::Api, api);
+
+            break;
+          }
+        }
+      },
+      Qt::QueuedConnection);
 }
 
 void ClientManager::on_removed_proxy(void* data) {
@@ -117,7 +131,9 @@ void ClientManager::on_destroy_client_proxy(void* data) {
 
   spa_hook_remove(&cd->proxy_listener);
 
-  cd->cm->model_clients.remove_by_id(cd->id);
+  QMetaObject::invokeMethod(
+      &cd->cm->model_clients, [&model = cd->cm->model_clients, id = cd->id] { model.remove_by_id(id); },
+      Qt::QueuedConnection);
 }
 
 }  // namespace pw

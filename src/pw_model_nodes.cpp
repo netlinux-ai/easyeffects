@@ -40,6 +40,7 @@
 #include "db_manager.hpp"
 #include "pw_manager.hpp"
 #include "pw_objects.hpp"
+#include "stream_settings.hpp"
 #include "tags_pipewire.hpp"
 #include "util.hpp"
 
@@ -779,8 +780,12 @@ void Nodes::onInputBlocklistChanged() {
 }
 
 auto Nodes::should_process_inputs() -> bool {
+  // PipeWire's thread also needs to know this
+
+  const auto settings = stream_settings();
+
   return DbMain::enableInputPipeline() && DbMain::processAllInputs() &&
-         !DbMain::inputSourceBlocklist().contains(DbStreamInputs::inputDevice());
+         !settings.input_source_blocklist.contains(settings.input_device);
 }
 
 void Nodes::onEnableInputPipelineChanged() {

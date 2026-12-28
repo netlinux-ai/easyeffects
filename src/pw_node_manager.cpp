@@ -60,6 +60,7 @@
 #include "db_manager.hpp"
 #include "pw_metadata_manager.hpp"
 #include "single_node.hpp"
+#include "stream_settings.hpp"
 #include "tags_app.hpp"
 #include "tags_pipewire.hpp"
 #include "util.hpp"
@@ -247,8 +248,9 @@ auto NodeManager::registerNode(pw_registry* registry, uint32_t id, const char* t
 
   util::spa_dict_get_num(props, tags::pipewire::card_profile_device, nd->nd_info->card_profile_device_id);
 
-  const auto user_blocklist = (media_class == tags::pipewire::media_class::output_stream) ? DbStreamOutputs::blocklist()
-                                                                                          : DbStreamInputs::blocklist();
+  const auto user_blocklist = (media_class == tags::pipewire::media_class::output_stream)
+                                  ? stream_settings().output_blocklist
+                                  : stream_settings().input_blocklist;
 
   if (!user_blocklist.isEmpty()) {
     // Blocklist is evaluated against starts_with(), implicitly including also
@@ -323,7 +325,7 @@ void NodeManager::onNodeInfo(void* object, const pw_node_info* info) {
 
       uint64_t serial = SPA_ID_INVALID;
 
-      auto input_device = nm->model_nodes.get_node_by_name(DbStreamInputs::inputDevice());
+      auto input_device = nm->model_nodes.get_node_by_name(stream_settings().input_device);
 
       if (util::str_to_num(target_object, serial)) {
         if (serial != SPA_ID_INVALID && (serial != input_device.serial && serial != nm->ee_source_node.serial)) {
@@ -351,7 +353,7 @@ void NodeManager::onNodeInfo(void* object, const pw_node_info* info) {
 
       util::str_to_num(target_object, serial);
 
-      auto output_device = nm->model_nodes.get_node_by_name(DbStreamOutputs::outputDevice());
+      auto output_device = nm->model_nodes.get_node_by_name(stream_settings().output_device);
 
       if (util::str_to_num(target_object, serial)) {
         if (serial != SPA_ID_INVALID && (serial != output_device.serial && serial != nm->ee_sink_node.serial)) {
@@ -455,8 +457,8 @@ void NodeManager::onNodeInfo(void* object, const pw_node_info* info) {
 
   if (blocklist_uses_media_name) {
     const auto user_blocklist = (nd->nd_info->media_class == tags::pipewire::media_class::output_stream)
-                                    ? DbStreamOutputs::blocklist()
-                                    : DbStreamInputs::blocklist();
+                                    ? stream_settings().output_blocklist
+                                    : stream_settings().input_blocklist;
 
     const auto app_is_blocklisted = [&user_blocklist](const auto& name, const auto& media_name) {
       return std::ranges::any_of(user_blocklist, [&name, &media_name](const auto& blocklist_item) {
@@ -511,8 +513,10 @@ void NodeManager::onNodeInfo(void* object, const pw_node_info* info) {
   }
 
   auto connect_to_ee_sink = [&] {
+    const auto settings = stream_settings();
+
     if (DbMain::processAllOutputs() && !nd->nd_info->is_blocklisted &&
-        !DbMain::outputSinkBlocklist().contains(DbStreamOutputs::outputDevice())) {
+        !settings.output_sink_blocklist.contains(settings.output_device)) {
       // target.node for backward compatibility with old PW session managers
       nm->metadata_manager.set_property(nd->nd_info->id, "target.node", "Spa:Id",
                                         util::to_string(nm->ee_sink_node.id).c_str());
