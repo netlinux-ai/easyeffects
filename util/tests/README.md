@@ -129,6 +129,31 @@ Add a function to `integration/scenarios.py`:
 - Break the code on purpose once, to see that the test fails.
 - When fixing a bug, add the test that would have found it.
 
+### Problems that people report
+
+`reports.py` has the tests of what users say goes wrong. The description of each one names the issues it stands for.
+Most of these problems happen only sometimes, so the tests repeat the situation, and `--minutes` and `--seed` make them
+last longer or take another path. A new test has to fail before the problem is fixed. Run it first with the binary of a
+version that has the problem:
+
+```
+run.py --binary old/easyeffects --mode nodes "microphone_leak*"
+```
+
+What they use, besides the tools of the other tests:
+
+* `session.browser()` is a player that uses PulseAudio and can be paused, as web browsers do. It plays 440 Hz in the left
+  channel and 620 Hz in the right one. So swapped, mixed and missing channels are noticed.
+* `session.busy()` measures how long the audio thread works without waiting for anything. Linux kills an application that
+  does it for 200 ms when it has real-time priority. The tests do not have it, but the measurement is the same.
+* `session.default("sink")` is the device that the session manager has chosen. It may not be the one that was asked for.
+
+For the Deep Noise Remover set `LADSPA_PATH` to a folder with `libdeep_filter_ladspa.so`.
+
+PipeWire does not send the changes of its metadata, like the default device, to anybody while another program is
+connecting to it. Programs such as `pw-metadata` do that every time. A test that calls them while a device is changing can
+make others lose the change. `device_changes_while_programs_start` does it on purpose.
+
 ## Virtual machine tests
 
 They use QEMU with KVM, and do not need root. Besides `qemu-system-x86`, they
