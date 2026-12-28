@@ -230,9 +230,15 @@ void MetadataManager::clear_property(uint32_t id, const char* key) const {
 }
 
 auto MetadataManager::get_target(uint32_t stream_id) const -> const Target* {
-  const auto it = targets.find(stream_id);
+  if (const auto it = targets.find(stream_id); it != targets.end()) {
+    return &it->second;
+  }
 
-  return it != targets.end() ? &it->second : nullptr;
+  // After a refresh the answer of the server takes some time
+
+  const auto it = old_targets.find(stream_id);
+
+  return it != old_targets.end() ? &it->second : nullptr;
 }
 
 void MetadataManager::forget_target(uint32_t stream_id) {
