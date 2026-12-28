@@ -1140,6 +1140,9 @@ def video_clock(t, name):
 
     def worst(s, device):
         results = []
+        first = s.browser("first", device)  # a sleeping card needs some time to know its delay
+        time.sleep(3)
+        first.quit()
         for n in range(3):
             b = s.browser(f"video{n}", device)
             pairs = b.clock(5)
@@ -1167,7 +1170,7 @@ def video_clock(t, name):
 def channels_together(t, name):
     """The two channels do not separate when the block size, the rate and the effects change. Issue 4735."""
     rng = np.random.default_rng(t.seed)
-    effects = [("crystalizer#0", EFFECTS["crystalizer"]), ("equalizer#0", BOOST), ("rnnoise#0", {}),
+    effects = [("crystalizer#0", EFFECTS["crystalizer"]), ("equalizer#0", BOOST), ("filter#0", EFFECTS["filter"]),
                ("multiband_compressor#0", EFFECTS["multiband_compressor"]), ("limiter#0", {})]
     mono = audio.stereo(0.1 * np.convolve(rng.standard_normal(2 * audio.RATE), np.ones(8) / 8, "same"))
     apart = []
@@ -1252,7 +1255,9 @@ def community_preset(t, name):
         begin(s, Window={"visiblePage": "outputPage"}, Presets={"visiblePresetSheetPage": "communityPage"})
         ui = Interface(s)
         ui.click("Presets", 2)
+        ui.click("Community", 2)
         check(any("Shared" in n for n in ui.names()), "the community preset is not listed")
+        ui.click("More Actions")  # the last one is in the row of the preset
         ui.click("Copy to local presets", 2)
         copied = s.root / "data/easyeffects/output/Shared.json"
         check(copied.exists() and (s.root / "data/easyeffects/irs/quarter.irs").exists(),
@@ -1276,6 +1281,7 @@ def native_windows(t, name):
         begin(s, {**{e: [(f"{e}#0", EFFECTS.get(e, {}))] for e in effects}, "none": []},
               NativePluginWindow={"showNativePluginUi": True}, Window={"visiblePage": "outputPage"})
         ui = Interface(s)
+        ui.click("Output")
         if not idle:
             s.play(np.tile(audio.rich(10), (12, 1)))
         for e in effects:

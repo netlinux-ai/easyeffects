@@ -67,10 +67,13 @@ void RNNoisePreset::load(const nlohmann::json& json) {
 
   // model-path deprecation
 
-  std::string new_model_name =
-      json.at(section).at(instance_name).value("model-name", settings->modelName().toStdString());
+  std::string new_model_name = json.at(section).at(instance_name).value("model-name", "");
 
-  if (new_model_name.empty()) {
+  // Version 8 had these two quotes as the name of nothing, and may have saved them
+
+  if (new_model_name.empty() || new_model_name == R"("")") {
+    new_model_name.clear();
+
     const std::string model_path = json.at(section).at(instance_name).value("model-path", "");
 
     if (!model_path.empty()) {

@@ -24,7 +24,7 @@
             <default>0</default>
         </entry>
         <entry name="kernelName" type="String">
-            <default>""</default>
+            <default></default>
         </entry>
         <entry name="irWidth" type="Int">
             <min>0</min>

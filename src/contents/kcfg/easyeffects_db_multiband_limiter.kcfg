@@ -66,7 +66,7 @@
 
         <entry name="sidechainInputDevice" type="String">
             <label></label>
-            <default>""</default>
+            <default></default>
         </entry>
         <entry name="sidechainSourceLabels" type="StringList">
             <default>Internal,External,Link</default>

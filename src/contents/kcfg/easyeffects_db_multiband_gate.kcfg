@@ -188,7 +188,7 @@
 
         <entry name="sidechainInputDevice" type="String">
             <label></label>
-            <default>""</default>
+            <default></default>
         </entry>
 
         <entry name="sidechainTypeLabels" type="StringList">

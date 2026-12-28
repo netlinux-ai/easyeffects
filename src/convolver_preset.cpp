@@ -77,7 +77,11 @@ void ConvolverPreset::load(const nlohmann::json& json) {
   std::string new_kernel_name =
       json.at(section).at(instance_name).value(kernel_name_key, settings->defaultKernelNameValue().toStdString());
 
-  if (new_kernel_name.empty()) {
+  // Version 8 had these two quotes as the name of nothing, and may have saved them
+
+  if (new_kernel_name.empty() || new_kernel_name == R"("")") {
+    new_kernel_name.clear();
+
     const std::string kernel_path = json.at(section).at(instance_name).value("kernel-path", "");
 
     if (!kernel_path.empty()) {
