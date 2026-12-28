@@ -684,3 +684,119 @@ def two_cards(t, name):
                     wait_for(f"the microphone {mic}, it is {which()}", lambda: which() == [mic], 6)
             player.terminate()
             s.stop()
+
+
+# 4. Poor sound
+
+
+def long_impulse(s):
+    """A room with a long echo."""
+    impulse = np.zeros((audio.RATE, 2))
+    impulse[0] = 0.5
+    impulse[-1] = 0.5
+    s.write_impulse("room", impulse)
+    return {"kernel-name": "room", "autogain": False, "ir-width": 100, "dry": -100.0, "wet": 0.0}
+
+
+@test(cases=("convolver", "delay", "reverb", "others1", "others2", "others3"))
+def old_sound_after_pause(t, name):
+    """What was playing before a short pause is not heard when another sound starts. Issue 5514."""
+    kind = name.split(".")[1]
+    heard = []
+    with t.session() as s:
+        special = {"convolver": long_impulse(s), "reverb": {"amount": 0.0, "decay-time": 3.0},
+                   "delay": {"mode-l": "Time", "mode-r": "Time", "time-l": 400.0, "time-r": 400.0, "dry-l": -80.01,
+                             "dry-r": -80.01, "wet-l": 0.0, "wet-r": 0.0}}
+        if kind in special:
+            effects = {kind: special[kind]}
+        else:
+            effects = {e: p for e, p in EFFECTS.items() if e not in (*special, "deepfilternet", "harmonizer")}
+            effects = dict(list(effects.items())[int(kind[-1]) - 1::3])
+        begin(s, {e: [(f"{e}#0", p)] for e, p in effects.items()})
+        clock = audio.seconds(1)
+        before = audio.stereo(0.3 * np.sin(2 * np.pi * 440 * clock))  # it ends suddenly, like when a track is changed
+        after = audio.stereo(audio.tone(3000, 1, -50))
+        for e in effects:
+            s.load_preset(e)
+            for pause in (0.6, 1.5):
+                s.play(before, wait=True)
+                time.sleep(pause)
+                out = s.capture(after)
+                level = max((audio.level_at(out[i:i + 4800, 0], 440) for i in range(0, len(out) - 4800, 2400)),
+                            default=-240)
+                if level > -70:
+                    heard.append(f"{e} {level:.0f} dB after {pause} s")
+        s.stop()
+    check(not heard, f"the old sound was heard: {', '.join(heard)}")
+
+
+@test()
+def same_sound_after_pause(t, name):
+    """The effects sound the same after a short pause, and after one that is long enough to release them.
+    Issue 5159."""
+    signal = audio.padded(audio.rich(2))
+    worst = -240
+    with t.session() as s:
+        room = {**long_impulse(s), "autogain": True}
+        begin(s, {"p": [("convolver#0", room), ("equalizer#0", BOOST), ("compressor#0", COMPRESSOR),
+                        ("limiter#0", {"threshold": -6.0})]}, load="p",
+              EffectsPipelines={**NO_INPUT, "outputInactivityTimeout": 1})
+        time.sleep(2)
+        first = s.capture(signal)
+        for pause in (0.5, 2.5, 0.9, 1.1, 6):
+            time.sleep(pause)
+            d = audio.difference_db(first, s.capture(signal))
+            worst = max(worst, d)
+            t.note(f"{pause} s: {d:.0f} dB")
+        s.stop()
+    check(worst < -50, f"the sound changes by {worst:.0f} dB after a pause")
+
+
+@test(cases=("44100", "96000"))
+def device_rate(t, name):
+    """The card can work with the rate of the music when the user allows it. Issues 5356, 4920, 5178."""
+    rate = int(name.split(".")[1])
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", BOOST), ("crossfeed#0", EFFECTS["crossfeed"])]}, load="p")
+        s.set_clock(allowed_rates="[ 44100 48000 96000 ]")
+        time.sleep(1)
+        s.play(audio.stereo(audio.tone(997, 6, rate=rate)), rate=rate)
+        time.sleep(2.5)
+        # The driver tells the rate of the whole graph
+        text = s.run("pw-top", "-b", "-n", "3").stdout
+        rates = {m[2]: int(m[1]) for m in re.finditer(r"^\\s*R\\s+\\d+\\s+\\d+\\s+(\\d+)\\s.*?(\\S+)\\s*$", text, re.M)}
+        t.note(f"{rates}")
+        check(rates.get("speakers") == rate, f"the music at {rate} Hz is played at {rates.get('speakers')} Hz")
+        s.stop()
+
+
+@test()
+def second_player(t, name):
+    """Nothing is heard but the new sound when another player starts or ends. Issues 4842, 4838."""
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", {**equalizer(a=(440, 0)), "output-gain": -12.0}), ("crossfeed#0", {}),
+                        ("loudness#0", {"volume": -6.0})]}, load="p")
+        s.start_pulse()
+
+        def others():
+            for n in range(12):
+                time.sleep(0.35)
+                other = s.browser(f"other{n}")  # it plays 440 and 620 Hz
+                time.sleep(0.25)
+                other.quit()
+
+        long = audio.padded(audio.stereo(audio.tone(3000, 14, -12)))
+        with s.record("speakers") as r:
+            player = s.play(long)
+            time.sleep(2)
+            others()
+            player.wait(30)
+        out = audio.trim(r.samples)
+        blocks = [audio.level_at(out[i:i + 1200, 0], 3000) for i in range(2400, len(out) - 4800, 1200)]
+        middle = float(np.median(blocks))
+        jumps = [round(b - middle, 1) for b in blocks if abs(b - middle) > 1]
+        gaps = audio.gaps_ms(out)
+        t.note(f"{len(blocks)} pieces, gaps {gaps}")
+        check(not jumps, f"the volume of the first player jumps by {jumps[:6]} dB")
+        check(not gaps, f"the sound was interrupted: {gaps} ms")
+        s.stop()
