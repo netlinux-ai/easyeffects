@@ -38,17 +38,22 @@
 #include <KSignalHandler>
 #include <QApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QLocalServer>
 #include <QLoggingCategory>
 #include <QProcessEnvironment>
 #include <QQuickWindow>
 #include <QSystemTrayIcon>
 #include <QTimer>
+#include <algorithm>
 #include <csignal>
+#include <cstdlib>
 #include <format>
+#include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include "autostart.hpp"
 #include "command_line_parser.hpp"
 #include "config.h"
@@ -391,6 +396,67 @@ static int runSecondaryInstance(const QLockFile& lockFile,
   return parser.get_exit_code();
 }
 
+/**
+ * Commands like --version, or the ones sent to an instance that is already
+ * running, do not need a display. But Qt ends the program when there is none.
+ * This way they also work in a text terminal. See issue #5277.
+ *
+ * Returns true if there is no display and we can do only that.
+ */
+static auto prepare_for_no_display(int argc, char* argv[]) -> bool {
+  for (const auto* name : {"QT_QPA_PLATFORM", "DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"}) {
+    if (!qEnvironmentVariableIsEmpty(name)) {
+      return false;
+    }
+  }
+
+  const auto is_command = [](const char* argument) {
+    const auto text = std::string_view(argument);
+
+    return text.starts_with("-") && text != "-w" && text != "--hide-window" && text != "--debug" &&
+           text != "--service-mode" && text != "--gapplication-service";
+  };
+
+  if (std::none_of(argv + 1, argv + argc, is_command)) {
+    return false;
+  }
+
+  qputenv("QT_QPA_PLATFORM", "offscreen");
+
+  return true;
+}
+
+/**
+ * The user may have chosen a style that is not installed, or that exists only
+ * for Qt Widgets. Our window can't be loaded with it. See issue #5464.
+ */
+static auto choose_quick_style(const QStringList& import_paths) -> QString {
+  const auto is_installed = [&](const QString& style) {
+    return std::ranges::any_of(import_paths, [&](const QString& path) {
+      return QFileInfo::exists(path + "/QtQuick/Controls/" + style + "/qmldir") ||
+             QFileInfo::exists(path + "/" + QString(style).replace('.', '/') + "/qmldir");
+    });
+  };
+
+  auto wanted = qEnvironmentVariable("QT_QUICK_CONTROLS_STYLE");
+
+  if (!wanted.isEmpty()) {
+    if (!wanted.contains('.')) {
+      wanted[0] = wanted[0].toUpper();
+    }
+
+    if (is_installed(wanted)) {
+      return wanted;
+    }
+
+    util::warning(std::format("The Qt Quick Controls style {} is not installed. Using ours", wanted.toStdString()));
+  }
+
+  const auto ours = QStringLiteral("org.kde.desktop");
+
+  return (is_installed(ours) || !is_installed("Fusion")) ? ours : QStringLiteral("Fusion");
+}
+
 int main(int argc, char* argv[]) {
 #ifdef HAS_FFTW_THREADS
 
@@ -404,6 +470,8 @@ int main(int argc, char* argv[]) {
   fftwf_make_planner_thread_safe();
 
 #endif
+
+  const auto only_commands = prepare_for_no_display(argc, argv);
 
   QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
   QLoggingCategory::setFilterRules("easyeffects.debug=false");
@@ -472,6 +540,18 @@ int main(int argc, char* argv[]) {
   // If we do this before process_debug_option we won't see any log message
   util::handle_lock_file_error(*lockFile);
 
+  if (cmd_parser->ends_at_once()) {
+    cmd_parser->process_events();
+
+    return cmd_parser->get_exit_code();
+  }
+
+  if (only_commands) {
+    std::cerr << i18n("Easy Effects is not running, and it cannot be started without a display.").toStdString() << '\n';
+
+    return EXIT_FAILURE;
+  }
+
   UiState ui;
 
   // Core managers
@@ -488,11 +568,9 @@ int main(int argc, char* argv[]) {
     QApplication::setStyle(QStringLiteral("breeze"));
   }
 
-  if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
-    QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
-  }
-
   QQmlApplicationEngine engine;
+
+  QQuickStyle::setStyle(choose_quick_style(engine.importPathList()));
 
   // Starting the local socket server
 
@@ -516,6 +594,12 @@ int main(int argc, char* argv[]) {
                    [&] { initQml(engine, *autostart, *local_server, ui, show_window); });
 
   cmd_parser->process_events();
+
+  if (const auto code = cmd_parser->get_exit_code(); code != EXIT_SUCCESS) {
+    // The command was not valid. So there is nothing to stay running for.
+
+    QTimer::singleShot(0, &app, [code] { QCoreApplication::exit(code); });
+  }
 
   return QApplication::exec();
 }

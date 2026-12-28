@@ -42,6 +42,9 @@ class CommandLineParser : public QObject {
 
   void process_events();
 
+  // Whether a command has nothing left to do when there is no other instance running
+  [[nodiscard]] auto ends_at_once() const -> bool;
+
   [[nodiscard]] auto get_exit_code() const -> int;
 
   void set_is_primary(const bool& state);

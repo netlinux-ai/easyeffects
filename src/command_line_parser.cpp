@@ -104,6 +104,11 @@ void CommandLineParser::exit_with(const int& code) {
   QCoreApplication::exit(code);
 }
 
+auto CommandLineParser::ends_at_once() const -> bool {
+  return parser->isSet("quit") || parser->isSet("presets") || parser->isSet("last-loaded-preset") ||
+         parser->isSet("last-loaded-presets");
+}
+
 auto CommandLineParser::get_exit_code() const -> int {
   return exit_code;
 }

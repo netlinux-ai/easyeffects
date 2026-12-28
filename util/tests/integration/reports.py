@@ -151,7 +151,8 @@ def controls(effect):
             yield name, ("true", "false"), "false"
         elif kind == "Enum":
             choices = entry.findall(f"{space}choices/{space}choice")
-            yield name, tuple(str(i) for i in range(len(choices))), "0"
+            if choices:
+                yield name, tuple(str(i) for i in range(len(choices))), "0"
         elif kind in ("Int", "Double", "UInt") and low is not None and high is not None:
             default = entry.find(f"{space}default")
             yield name, (low.text, high.text), default.text if default is not None else low.text
@@ -166,7 +167,7 @@ def every_control(t, name):
     effects = [e for e in [*EFFECTS, "echo_canceller"] if e != "convolver"][int(name[-1]) - 1::8]
     moved = 0
     with t.session() as s:
-        begin(s, {e: [(f"{e}#0", {})] for e in effects})
+        begin(s, {e: [(f"{e}#0", EFFECTS.get(e, {}))] for e in effects})
         player = s.play(np.tile(audio.rich(10), (60, 1)))
         for e in effects:
             s.load_preset(e)
@@ -224,14 +225,20 @@ def without_display(t, name):
         if running:
             begin(s)
         env = {k: v for k, v in s.env.items() if k not in ("QT_QPA_PLATFORM", "DISPLAY", "WAYLAND_DISPLAY")}
-        for arguments in (["--version"], ["--help"], ["-p"], *talk):
+        for arguments in (["--version"], ["--help"], ["-p"], ["-s"], *talk):
             r = subprocess.run([s.binary, *arguments], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                timeout=20)
             if r.returncode != 0 or (arguments[0] not in ("-l", "-b") and not r.stdout.strip()):
                 failed.append(f"{' '.join(arguments)} returned {r.returncode}")
         if running:
-            check(last_preset(s) == "p", "the preset was not loaded")
+            wait_for("the preset to be loaded", lambda: last_preset(s) == "p")
             s.stop()
+        else:
+            for arguments in (["-q"], ["-l", "missing"], ["-l", "p"]):
+                r = subprocess.run([s.binary, *arguments], env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                                   text=True, timeout=20)
+                if r.returncode != (0 if arguments == ["-q"] else 1):
+                    failed.append(f"{' '.join(arguments)} returned {r.returncode}")
     check(not failed, "; ".join(failed))
 
 
