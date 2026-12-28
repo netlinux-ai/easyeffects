@@ -1252,8 +1252,8 @@ class Interface:
     def names(self):
         return self._call("list")
 
-    def click(self, name, wait=1.0):
-        self._call("click", name)
+    def click(self, name, wait=1.0, first=False):
+        self._call("click", name, *(["first"] if first else []))
         time.sleep(wait)
 
 

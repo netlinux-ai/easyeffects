@@ -45,6 +45,6 @@ else:
         time.sleep(0.5)
     else:
         sys.exit(f"there is no control {sys.argv[2]!r} in {sorted({n for n, _ in controls() if '<' not in n})}")
-    b = found[-1]
+    b = found[0 if sys.argv[3:] == ["first"] else -1]
     subprocess.run(["xdotool", "mousemove", str(b.x + b.width // 2), str(b.y + b.height // 2), "sleep", "0.2",
                     "click", "1"], check=True)

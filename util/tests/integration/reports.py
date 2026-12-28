@@ -666,7 +666,8 @@ def enabled_streams_stay(t, name):
             # All of them are enabled. The list is longer than the window.
             names = ["test_recorder", *(f"another{i}" for i in range(5))]
             enabled = lambda: [n for n in names if s.graph().sources_of(n) == [SOURCE]]
-            ui.click("Enable")
+            ui.click("Enable", first=True)
+            s.run("import", "-window", "root", str(s.artifacts / "window.png"), check=False)
             chosen = wait_for("one of them to be enabled", enabled, 5)
             same = lambda when: check(enabled() == chosen, f"{when} the enabled ones are {enabled()} and not {chosen}")
             time.sleep(1)
