@@ -2,13 +2,15 @@
 """A player that behaves like a web browser: it uses the PulseAudio library and keeps its stream when it is paused.
 
 It plays 440 Hz in the left channel and 620 Hz in the right one, and reads orders from the standard input: pause,
-play and quit.
+play, quit and clock. The last one prints during some seconds the real time and the position that the server
+tells, that is what browsers use to choose the picture of a video.
 """
 
 import ctypes
 import math
 import os
 import sys
+import time
 from array import array
 
 RATE = 48000
@@ -45,6 +47,7 @@ set_write = function("pa_stream_set_write_callback", None, P, Write, P)
 connect = function("pa_stream_connect_playback", ctypes.c_int, P, ctypes.c_char_p, ctypes.POINTER(Buffer),
                    ctypes.c_int, P, P)
 write = function("pa_stream_write", ctypes.c_int, P, ctypes.c_char_p, ctypes.c_size_t, P, ctypes.c_int64, ctypes.c_int)
+get_time = function("pa_stream_get_time", ctypes.c_int, P, ctypes.POINTER(ctypes.c_uint64))
 cork = function("pa_stream_cork", P, P, ctypes.c_int, P, P)
 
 # Both tones repeat every 0.05 s, so one block can be sent again and again
@@ -62,7 +65,6 @@ def on_write(stream, size, _):
 
 
 def wait(state, ready, bad, what):
-    import time
     end = time.monotonic() + 10
     while True:
         lock(loop)
@@ -85,7 +87,7 @@ stream = stream_new(context, sys.argv[1].encode(), ctypes.byref(Spec(5, RATE, 2)
 set_write(stream, on_write, None)
 size = RATE * 8 // 10
 connect(stream, sys.argv[2].encode() if len(sys.argv) > 2 else None,
-        ctypes.byref(Buffer(2 ** 32 - 1, size, 2 ** 32 - 1, 2 ** 32 - 1, 2 ** 32 - 1)), 0x2000, None, None)
+        ctypes.byref(Buffer(2 ** 32 - 1, size, 2 ** 32 - 1, 2 ** 32 - 1, 2 ** 32 - 1)), 0x2000 | 2 | 8, None, None)
 unlock(loop)
 wait(lambda: stream_state(stream), 2, (3, 4), "the stream")
 print("ready", flush=True)
@@ -93,6 +95,19 @@ for line in sys.stdin:
     order = line.strip()
     if order == "quit":
         os._exit(0)  # without waiting for the thread of the library
+    if order.startswith("clock"):
+        end = time.monotonic() + float(order.split()[1])
+        while time.monotonic() < end:
+            value = ctypes.c_uint64()
+            lock(loop)
+            good = get_time(stream, ctypes.byref(value)) == 0
+            now = time.monotonic()
+            unlock(loop)
+            if good:
+                print(now, value.value / 1e6)
+            time.sleep(0.016)
+        print("end", flush=True)
+        continue
     lock(loop)
     cork(stream, int(order == "pause"), None, None)
     unlock(loop)

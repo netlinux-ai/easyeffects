@@ -440,6 +440,14 @@ class Browser:
     def play(self):
         self._order("play")
 
+    def clock(self, seconds):
+        """Pairs of real time and position of the stream, in seconds."""
+        self._order(f"clock {seconds}")
+        pairs = []
+        while (line := self.process.stdout.readline().strip()) not in ("end", ""):
+            pairs.append(tuple(map(float, line.split())))
+        return pairs
+
     def quit(self):
         self._order("quit")
         self.process.wait(5)

@@ -1,6 +1,7 @@
 """Tests of the problems that people report. Each one names the issues it stands for (numbers are from
 github.com/wwmm/easyeffects). They repeat the situation many times, because most of these problems are not constant."""
 
+import json
 import os
 import random
 import re
@@ -1107,3 +1108,188 @@ def window_load(t, name):
         again = used()
         check(again < shown * 1.6 + 5, f"after showing it again it needs {again:.0f} % and it was {shown:.0f} %")
         s.stop()
+
+
+@test(cases=("rnnoise", "deepfilternet", "crystalizer", "speex", "convolver", "multiband_compressor"))
+def small_blocks(t, name):
+    """The effects that need more time work with blocks of any size without losing sound. Issues 5399, 5284, 5154, 4718,
+    3124. The timing of a real sound card can not be tested here."""
+    effect, lost = name.split(".")[1], []
+    with t.session() as s:
+        parameters = long_impulse(s) if effect == "convolver" else EFFECTS.get(effect, {})
+        begin(s, {"p": [(f"{effect}#0", parameters)]}, load="p")
+        if s.missing_plugin():
+            from session import Skip
+            raise Skip("the plugin is not installed")
+        for quantum in (64, 128, 256, 441, 480, 1024, 2048):
+            s.set_clock(force_quantum=quantum)
+            s.capture(audio.padded(audio.rich(0.6), 0.2, 0.2))  # the change of the size is not part of this test
+            out = s.capture(audio.padded(audio.rich(2), 0.5, 0.3))
+            sound = audio.trim(out)
+            gaps = audio.gaps_ms(sound[audio.RATE // 10:-audio.RATE // 5], 1e-9)
+            if gaps or len(sound) < 1.6 * audio.RATE:
+                lost.append(f"{quantum}: {gaps or 'too short'}")
+        s.stop()
+    check(not lost, f"sound was lost with blocks of {'; '.join(lost)}")
+
+
+@test()
+def video_clock(t, name):
+    """The position that a web browser uses to show the pictures of a video advances as steadily through our sink as
+    without us. Issues 4470, 5374."""
+
+    def worst(s, device):
+        results = []
+        for n in range(3):
+            b = s.browser(f"video{n}", device)
+            pairs = b.clock(5)
+            b.quit()
+            late = np.array([position - real for real, position in pairs if position > 0])
+            check(len(late) > 100, "the player gives no position")
+            # During the first moments nobody knows the delay of the card
+            late = late[len(late) // 10:]
+            results.append((np.abs(np.diff(late)).max() * 1000, abs(late[-1] - late[0]) * 1000))
+            time.sleep(1)
+        return [round(float(max(x)), 1) for x in zip(*results)]
+
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", BOOST), ("limiter#0", {})]}, load="p", EffectsPipelines={
+            **NO_INPUT, "processAllOutputs": False})
+        s.start_pulse()
+        direct, ours = worst(s, "speakers"), worst(s, SINK)
+        t.note(f"largest jump {direct[0]} ms without us and {ours[0]} with us, total drift {direct[1]} and {ours[1]} ms")
+        check(ours[0] < max(40, direct[0] * 1.5) and ours[1] < max(40, direct[1] * 1.5),
+              f"the clock jumps {ours[0]} ms and drifts {ours[1]} ms. Without us {direct[0]} and {direct[1]} ms")
+        s.stop()
+
+
+@test()
+def channels_together(t, name):
+    """The two channels do not separate when the block size, the rate and the effects change. Issue 4735."""
+    rng = np.random.default_rng(t.seed)
+    effects = [("crystalizer#0", EFFECTS["crystalizer"]), ("equalizer#0", BOOST), ("rnnoise#0", {}),
+               ("multiband_compressor#0", EFFECTS["multiband_compressor"]), ("limiter#0", {})]
+    mono = audio.stereo(0.1 * np.convolve(rng.standard_normal(2 * audio.RATE), np.ones(8) / 8, "same"))
+    apart = []
+    with t.session() as s:
+        begin(s, {"a": effects, "b": effects[:2], "c": effects[2:]}, load="a")
+        player = s.play(np.tile(mono, (30, 1)))
+        for n in range(12):
+            s.set_clock(force_quantum=(256, 480, 1024, 2048, 441)[n % 5], force_rate=(0, 44100, 48000)[n % 3])
+            s.send(f"load_preset:output:{'abc'[n % 3]}\n")
+            time.sleep(1.5)
+            with s.record("speakers") as r:
+                time.sleep(1)
+            x = r.samples[-audio.RATE // 2:]
+            check(np.abs(x).max() > 1e-4, f"there is no sound after the change {n}")
+            shift = audio.lag(x[:, 0], x[:, 1])
+            if shift:
+                apart.append(f"{n}: {shift * 1000 / audio.RATE:.2f} ms")
+        player.terminate()
+        s.stop()
+    check(not apart, f"the channels are separated: {', '.join(apart)}")
+
+
+@test()
+def record_our_sink(t, name):
+    """What an application gets when it records our sink. In the single node it has the effects. With one node per
+    effect it does not, because the sink is the first piece. Issue 5506."""
+    signal = audio.stereo(audio.tone(1000, 2, -20))
+    with t.session() as s:
+        begin(s, {"p": gain(-12.0)}, load="p")
+        change = audio.rms_db(audio.middle(s.capture(audio.padded(signal), target=SINK))) - audio.rms_db(
+            audio.middle(signal))
+        t.note(f"{change:.1f} dB")
+        check(abs(change - (-12 if t.mode == "single" else 0)) < 0.3, f"the recording has {change:.1f} dB")
+        s.stop()
+
+
+@test()
+def old_version(t, name):
+    """The presets, impulses and automatic choices of version 7 are brought over, and work. Issue 4330."""
+    signal = audio.stereo(audio.tone(1000, 1.2, -20))
+    with t.session() as s:
+        old = s.root / "config/easyeffects"
+        for folder in ("output", "input", "irs", "autoload/output", "autoload/input"):
+            (old / folder).mkdir(parents=True)
+        section = lambda effects: json.dumps({"output": {"blocklist": [], "plugins_order": [e for e, _ in effects],
+                                                         **dict(effects)}})
+        common = {"bypass": False, "input-gain": 0.0, "output-gain": 0.0}
+        (old / "output/quiet one.json").write_text(section([("equalizer#0", {**common, **gain(-9.0)[0][1]})]))
+        impulse = np.zeros((2400, 2))
+        impulse[0] = 0.25
+        audio.write(old / "irs/quarter.irs", impulse)
+        (old / "output/room.json").write_text(section([("convolver#0", {
+            **common, "kernel-path": str(old / "irs/quarter.irs"), "autogain": False, "ir-width": 100})]))
+        (old / "autoload/output/speakers:.json").write_text(json.dumps(
+            {"device": "speakers", "device-description": "speakers", "device-profile": "", "preset-name": "quiet one"}))
+        s.add_device("speakers")
+        s.set_default("sink", "speakers")
+        s.write_settings(StreamOutputs={"useDefaultOutputDevice": True}, EffectsPipelines=NO_INPUT)
+        s.start()
+        wait_for("the automatic preset of the old version", lambda: last_preset(s) == "quiet one")
+        for preset, expected in (("quiet one", -9), ("room", -12)):
+            s.load_preset(preset)
+            change = audio.rms_db(audio.middle(s.capture(audio.padded(signal)))) - audio.rms_db(audio.middle(signal))
+            check(abs(change - expected) < 0.3, f"'{preset}' gives {change:.1f} dB and not {expected}")
+        s.stop()
+        s.start()
+        check("quiet one" in s.command("-p").stdout, "the presets are lost after a restart")
+        s.stop()
+
+
+@test(gui=True)
+def community_preset(t, name):
+    """A preset of a community package with an impulse can be copied to the local ones. Issue 5299."""
+    with t.session() as s:
+        impulse = np.zeros((2400, 2))
+        impulse[0] = 0.25
+        for folder in ("output", "irs"):
+            (s.root / f"data/easyeffects/{folder}/Package").mkdir(parents=True)
+        s.write_impulse("Package/quarter", impulse)
+        s.write_preset("Package/Shared", [("convolver#0", {"kernel-name": "quarter", "autogain": False, "ir-width": 100,
+                                                           "dry": -100.0, "wet": 0.0})])
+        begin(s, Window={"visiblePage": "outputPage"}, Presets={"visiblePresetSheetPage": "communityPage"})
+        ui = Interface(s)
+        ui.click("Presets", 2)
+        check(any("Shared" in n for n in ui.names()), "the community preset is not listed")
+        ui.click("Copy to local presets", 2)
+        copied = s.root / "data/easyeffects/output/Shared.json"
+        check(copied.exists() and (s.root / "data/easyeffects/irs/quarter.irs").exists(),
+              f"it was not copied: {s.log_tail()}")
+        s.command("-l", "Shared")
+        time.sleep(1.5)
+        signal = audio.stereo(audio.tone(1000, 1.2, -20))
+        change = audio.rms_db(audio.middle(s.capture(audio.padded(signal)))) - audio.rms_db(audio.middle(signal))
+        check(abs(change + 12) < 0.3, f"the copied preset gives {change:.1f} dB and not -12")
+        s.stop()
+
+
+@test(gui=True, cases=("playing", "idle"))
+def native_windows(t, name):
+    """The window that a plugin brings opens, closes, and does not hurt when its effect is removed. Issue 5531."""
+    idle = name.endswith("idle")
+    windows = lambda: s.run("xdotool", "search", "--onlyvisible", "--name", ".", check=False).stdout.split()
+    failed = []
+    with t.session() as s:
+        effects = ("gate", "equalizer", "filter", "compressor", "limiter")
+        begin(s, {**{e: [(f"{e}#0", EFFECTS.get(e, {}))] for e in effects}, "none": []},
+              NativePluginWindow={"showNativePluginUi": True}, Window={"visiblePage": "outputPage"})
+        ui = Interface(s)
+        if not idle:
+            s.play(np.tile(audio.rich(10), (12, 1)))
+        for e in effects:
+            s.load_preset(e)
+            time.sleep(1)
+            before = len(windows())
+            ui.click("Show native window", 2)
+            opened = len(windows()) > before
+            if not opened:
+                failed.append(e)
+            s.load_preset("none")
+            time.sleep(1)
+            s.check_alive()
+            if opened and len(windows()) > before:
+                failed.append(f"{e} stays open")
+        s.stop()
+    check(not failed, f"the native window did not work for {', '.join(failed)}")
