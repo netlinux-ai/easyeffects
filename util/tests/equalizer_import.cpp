@@ -70,7 +70,8 @@ int main(int argc, char* argv[]) {
               left.bandTypeLabels()[left.band2Type()] == "Off",
           "wrong types");
     check(graphic("GraphicEQ: 20 -1.5; 1000 2; 20000 -3" + end), "a good GraphicEQ file was refused");
-    check(settings.numBands() == 3 && near(left.band1Gain(), 2), "wrong GraphicEQ bands");
+    check(settings.numBands() == 3 && near(left.band1Gain(), 2) && near(left.band2Gain(), -3), "wrong GraphicEQ bands");
+    check(near(settings.inputGain(), 0), "the preamp of the previous file is still there");
   }
 
   // More bands than we have, and values that are out of range
