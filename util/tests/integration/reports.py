@@ -624,6 +624,9 @@ def chosen_destination(t, name):
         wait_for("the player", lambda: s.graph().targets_of("test_player"))
         if kind == "moved_by_another_program":
             wait_for("the player in our sink", lambda: s.graph().targets_of("test_player") == [SINK])
+            # During the first moments the session manager restores the last device of each application, and we take
+            # the stream from there
+            time.sleep(2)
             g = s.graph()
             s.run("pw-metadata", str(g.node("test_player")["id"]), "target.object",
                   str(g.node("virtual_channel")["props"]["object.serial"]), "Spa:Id")
