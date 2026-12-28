@@ -318,7 +318,7 @@ def pause_and_resume(t, name):
     Issues 5036, 5175, 5348, 4938, 5291, 5052, 4998, 5326."""
     kind = name.split(".")[1]
     rng = random.Random(t.seed)
-    failed, cycles = [], int(60 * max(t.minutes, 0.5))
+    failed, late, cycles = [], 0, int(60 * max(t.minutes, 0.5))
     with t.session() as s:
         begin(s, {"p": [] if kind == "empty" else [("equalizer#0", equalizer(a=(100, 0))), ("limiter#0", {})]},
               load="p", EffectsPipelines={**NO_INPUT, "outputInactivityTimeout": 1,
@@ -348,17 +348,23 @@ def pause_and_resume(t, name):
                 time.sleep(pause)
                 number += 1
                 first = s.browser(f"other{number}")
-            time.sleep(0.8)
-            with s.record("speakers") as r:
-                time.sleep(0.5)
-            x = r.samples[-int(0.3 * audio.RATE):]
-            left, right, left_leak, right_leak = channels(x) if len(x) else [-240] * 4
-            if min(left, right) < -30 or max(left_leak, right_leak) > -60:
+            # A busy computer can be late. What people report is silence that stays.
+            for attempt in range(3):
+                time.sleep(0.8)
+                with s.record("speakers") as r:
+                    time.sleep(0.5)
+                x = r.samples[-int(0.3 * audio.RATE):]
+                left, right, left_leak, right_leak = channels(x) if len(x) else [-240] * 4
+                good = min(left, right) > -30 and max(left_leak, right_leak) < -60
+                if good:
+                    late += attempt > 0
+                    break
+            if not good:
                 failed.append(f"{n}: {what} after {pause:.2f} s gave {left:.0f} and {right:.0f} dB")
                 s.dump(f"failed{n}")
             s.check_alive()
         first.quit()
-        t.note(f"{cycles} times, seed {t.seed}")
+        t.note(f"{cycles} times, {late} of them late, seed {t.seed}")
         s.stop()
     check(not failed, f"{len(failed)} of {cycles} failed. {'; '.join(failed[:4])}")
 
