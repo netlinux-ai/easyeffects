@@ -12,7 +12,9 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -355,7 +357,38 @@ class Session:
             except TimeoutError:
                 raise Failure(f"the local server did not answer {message!r}") from None
 
+    def busy(self):
+        """Measure the threads of Easy Effects inside a with block, see Busy."""
+        return Busy(self.app_pid())
+
+    def send(self, text):
+        """Send several messages at once, and wait until all of them have been read."""
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+            c.settimeout(20)
+            c.connect(str(self.root / "run/EasyEffectsServer"))
+            c.sendall((text + "get_global_bypass\n").encode())
+            try:
+                c.recv(100)
+            except TimeoutError:
+                raise Failure(f"no answer in 20 s after {text[:100]!r}") from None
+            except ConnectionResetError:
+                pass  # check_alive explains it better
+
+    def dump(self, name):
+        """Keep the state of PipeWire next to the logs."""
+        (self.artifacts / f"{name}.json").write_text(self.run("pw-dump").stdout)
+
     # Streams
+
+    def start_pulse(self):
+        """Start the server for the applications that use PulseAudio, as web browsers do."""
+        self.env["PULSE_SERVER"] = f"unix:{self.root}/run/pulse/native"
+        self.pulse = self.spawn(["pipewire-pulse"], "pipewire-pulse")
+        wait_for("the PulseAudio socket", (self.root / "run/pulse/native").exists)
+
+    def browser(self, name="browser", device=None):
+        """A player that can be paused, see pulse_player.py."""
+        return Browser(self, name, device)
 
     def play(self, samples, target=SINK, name="test_player", rate=audio.RATE, wait=False, options=()):
         path = self.root / f"{name}-{time.monotonic_ns()}.wav"
@@ -378,6 +411,82 @@ class Session:
             time.sleep(0.4)
         self.check_alive()
         return r.samples
+
+
+class Browser:
+    def __init__(self, session, name, device):
+        command = [sys.executable, str(Path(__file__).parent / "pulse_player.py"), name, *([device] if device else [])]
+        with open(session.artifacts / f"{name}.log", "ab") as f:
+            self.process = subprocess.Popen(command, env=session.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                            stderr=f, text=True)
+        session.processes.append(self.process)
+        check(self.process.stdout.readline().strip() == "ready", f"{name} could not play")
+
+    def _order(self, text):
+        self.process.stdin.write(text + "\n")
+        self.process.stdin.flush()
+
+    def pause(self):
+        self._order("pause")
+
+    def play(self):
+        self._order("play")
+
+    def quit(self):
+        self._order("quit")
+        self.process.wait(5)
+
+
+class Busy:
+    """Finds how long the audio thread works without a pause.
+
+    Linux kills a program when one of its real-time threads uses the processor for more than a limit without waiting
+    for anything. The limit that rtkit sets for PipeWire applications is 200 ms. The tests do not run with real-time
+    priority, so they are not killed, but the kernel gives the same numbers: the time used by a thread, and how many
+    times it waited.
+    """
+
+    def __init__(self, pid):
+        self.pid = pid
+        self.longest = 0.0  # ms, of the audio threads
+        self.used = 0.0  # ms
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._sample, daemon=True)
+
+    def _read(self, task):
+        used = int((task / "schedstat").read_text().split()[0]) / 1e6
+        waits = int(re.search(r"^voluntary_ctxt_switches:\s+(\d+)", (task / "status").read_text(), re.M)[1])
+        return used, waits
+
+    def _sample(self):
+        state = {}
+        while not self._stop.wait(0.004):
+            for task in Path(f"/proc/{self.pid}/task").glob("*"):
+                try:
+                    if task.name not in state:
+                        audio_thread = (task / "comm").read_text().startswith("data-loop")
+                        state[task.name] = [audio_thread, *self._read(task), 0.0]
+                    known = state[task.name]
+                    if not known[0]:
+                        continue
+                    used, waits = self._read(task)
+                except (OSError, IndexError, TypeError):  # the thread has ended
+                    continue
+                self.used += used - known[1]
+                if waits != known[2]:
+                    known[3] = 0.0
+                else:
+                    known[3] += used - known[1]
+                    self.longest = max(self.longest, known[3])
+                known[1:3] = used, waits
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self._stop.set()
+        self._thread.join()
 
 
 class Recording:

@@ -1,0 +1,429 @@
+"""Tests of the problems that people report. Each one names the issues it stands for (numbers are from
+github.com/wwmm/easyeffects). They repeat the situation many times, because most of these problems are not constant."""
+
+import os
+import random
+import re
+import subprocess
+import threading
+import time
+from pathlib import Path
+from xml.etree import ElementTree
+
+import numpy as np
+
+import audio
+from scenarios import (BOOST, COMPRESSOR, EFFECTS, NO_INPUT, OUTPUT, begin, begin_input, equalizer, has_memory_checker,
+                       last_preset, test)
+from session import SINK, SOURCE, Failure, check, wait_for
+
+KCFG = Path(__file__).parents[3] / "src/contents/kcfg"
+
+# 1. The application disappears or crashes
+
+# The effects of the user in issue 5548
+HEAVY = [("equalizer#0", BOOST), ("bass_enhancer#0", {"amount": 6.0}),
+         ("crystalizer#0", {f"band{i}": {"intensity": v, "mute": False, "bypass": False}
+                            for i, v in enumerate((13, 7, 6, 5, 0, 2, -4, -4, -4, -2, -4, -5, -3))}),
+         ("stereo_tools#0", {}), ("exciter#0", {"amount": 3.0}), ("compressor#0", COMPRESSOR),
+         ("bass_loudness#0", {}), ("limiter#0", {})]
+
+
+@test(cases=("blocks", "players", "both"))
+def audio_thread_pauses(t, name):
+    """The audio thread never works for so long without a pause that Linux would kill the application.
+    Issues 5322, 5117, 5539, 5548, 3535, 3450, 4972."""
+    kind = name.split(".")[1]
+    rng = random.Random(t.seed)
+    with t.session() as s:
+        begin(s, {"p": HEAVY}, load="p", EffectsPipelines={**NO_INPUT, "outputInactivityTimeout": 1})
+        s.start_pulse()
+        s.play(np.tile(audio.rich(10), (12, 1)))
+        with s.busy() as busy:
+            end = time.monotonic() + 60 * max(t.minutes, 0.5)
+            changes = 0
+            while time.monotonic() < end:
+                if kind != "players":
+                    s.set_clock(force_quantum=(256, 512, 128, 1024, 480)[changes % 5])
+                if kind != "blocks":
+                    # Like a web page: a stream that is paused, and another one that takes its place
+                    first = s.browser(f"video{changes}")
+                    time.sleep(rng.uniform(0.05, 0.4))
+                    first.pause()
+                    second = s.browser(f"advert{changes}")
+                    time.sleep(rng.uniform(0.05, 0.4))
+                    first.play()
+                    second.quit()
+                    first.quit()
+                else:
+                    time.sleep(0.7)
+                s.check_alive()
+                changes += 1
+        s.set_clock(force_quantum=0)
+        t.note(f"{changes} changes, longest work {busy.longest:.0f} ms of the 200 allowed")
+        # A block of 1024 lasts 21 ms
+        limit = 1000 if has_memory_checker(t.binary) else 100
+        check(busy.longest < limit, f"the audio thread worked {busy.longest:.0f} ms without a pause")
+        s.stop()
+
+
+@test(cases=("sinks", "sources"))
+def device_churn(t, name):
+    """Devices that appear and disappear very quickly do not crash us. Issues 5471, 5293, 5301."""
+    kind = name.split(".")[1]
+    with t.session() as s:
+        s.write_preset("mic", [("equalizer#0", BOOST)], "input")
+        s.write_settings(StreamOutputs={"useDefaultOutputDevice": True}, StreamInputs={"useDefaultInputDevice": True},
+                         EffectsPipelines={"enableInputPipeline": kind == "sources"})
+        s.add_device("speakers")
+        s.start()
+        s.set_default("sink", SINK if kind == "sinks" else "speakers")
+        media_class = "Audio/Sink" if kind == "sinks" else "Audio/Source/Virtual"
+        stop, made, errors = threading.Event(), [0], []
+
+        def churn(worker):
+            n = 0
+            while not stop.is_set():
+                try:
+                    # The device disappears when the program that made it ends
+                    s.run("pw-cli", "create-node", "adapter",
+                          "{ factory.name=support.null-audio-sink node.name=churn_%d_%d media.class=%s "
+                          "audio.position=[FL FR] }" % (worker, n % 4, media_class))
+                    made[0] += 1
+                except Failure as e:
+                    errors.append(str(e))
+                n += 1
+
+        workers = [threading.Thread(target=churn, args=(i,)) for i in range(4)]
+        for w in workers:
+            w.start()
+        try:
+            player = s.play(np.tile(audio.stereo(audio.tone(440, 2, -20)), (15, 1)))
+            end = time.monotonic() + 40 * max(t.minutes, 0.5)
+            while time.monotonic() < end:
+                time.sleep(0.2)
+                s.check_alive()
+        finally:
+            stop.set()
+            for w in workers:
+                w.join()
+        player.terminate()
+        t.note(f"{made[0]} devices")
+        check(made[0] > 100, f"only {made[0]} devices were created: {errors[:1]}")
+        s.set_default("sink", "speakers")
+        wait_for("sound after the storm", lambda: audio.rms_db(
+            s.capture(audio.padded(audio.stereo(audio.tone(440, 1, -20))))) > -40, 20)
+        s.stop()
+
+
+@test()
+def noise_models(t, name):
+    """Damaged models of the Noise Reduction are refused. Issue 4748."""
+    rng = np.random.default_rng(t.seed)
+    files = {"empty": b"", "text": b"rnnoise-nu model file version 1\n42 24 0 1 2 3\n", "random": rng.bytes(100000),
+             "header": b"DNNw" + rng.bytes(60), "zeros": bytes(4096), "good name bad size": b"DNNw" + b"\xff" * 5000}
+    with t.session() as s:
+        folder = s.root / "data/easyeffects/rnnoise"
+        folder.mkdir(parents=True)
+        for f, data in files.items():
+            (folder / f"{f}.rnnn").write_bytes(data)
+        begin(s, {f: [("rnnoise#0", {"use-standard-model": False, "model-name": f})] for f in files})
+        s.play(np.tile(audio.rich(5), (12, 1)))
+        for f in files:
+            try:
+                s.load_preset(f)
+                check(last_preset(s) == f, "the preset is not in use")
+                time.sleep(0.5)
+                s.check_alive()
+            except Failure as e:
+                raise Failure(f"model '{f}': {e}") from None
+        s.stop()
+
+
+def controls(effect):
+    """The controls of an effect and their limits, from the files that define them."""
+    space = "{http://www.kde.org/standards/kcfg/1.0}"
+    for entry in ElementTree.parse(KCFG / f"easyeffects_db_{effect}.kcfg").iter(f"{space}entry"):
+        kind, low, high = entry.get("type"), entry.find(f"{space}min"), entry.find(f"{space}max")
+        name = entry.get("name")
+        name = name[0].lower() + name[1:]
+        if kind == "Bool":
+            yield name, ("true", "false"), "false"
+        elif kind == "Enum":
+            choices = entry.findall(f"{space}choices/{space}choice")
+            yield name, tuple(str(i) for i in range(len(choices))), "0"
+        elif kind in ("Int", "Double", "UInt") and low is not None and high is not None:
+            default = entry.find(f"{space}default")
+            yield name, (low.text, high.text), default.text if default is not None else low.text
+
+
+@test(cases=tuple(str(i) for i in range(1, 9)))
+def every_control(t, name):
+    """Every control of every effect is moved to its limits during playback. Issues 5522, 4978, 4979."""
+    if not KCFG.exists():
+        from session import Skip
+        raise Skip("the source code is not here")
+    effects = [e for e in [*EFFECTS, "echo_canceller"] if e != "convolver"][int(name[-1]) - 1::8]
+    moved = 0
+    with t.session() as s:
+        begin(s, {e: [(f"{e}#0", {})] for e in effects})
+        player = s.play(np.tile(audio.rich(10), (60, 1)))
+        for e in effects:
+            s.load_preset(e)
+            known = [x for x in controls(e) if x[0] != "bypass"]
+            check(known, f"no controls were found for {e}")
+            for control, values, default in known:
+                messages = [f"set_property:output:{e}:0:{control}:{v}\n" for v in (*values, default)]
+                for m in messages:
+                    s.send(m)
+                    moved += 1
+                if s.app.poll() is not None:
+                    t.note(f"{e}: {control}")
+                s.check_alive()
+            # Everything at the limits together
+            for limit in (0, -1):
+                s.send("".join(f"set_property:output:{e}:0:{c}:{v[limit]}\n" for c, v, _ in known))
+                time.sleep(0.7)
+                s.check_alive()
+            check(last_preset(s) == e, f"{e} does not answer")
+        player.terminate()
+        t.note(f"{moved} changes in {', '.join(effects)}")
+        s.stop()
+
+
+@test()
+def restart_after_kill(t, name):
+    """It starts again after it was killed, and has its settings. Issues 4958, 4974, 4941."""
+    signal = audio.stereo(audio.tone(1000, 1.5, -20))
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", {**equalizer(a=(1000, 0)), "output-gain": -6.0})]}, load="p")
+        s.stop()
+        for n in range(4):
+            s.start()
+            time.sleep(0.5 * n)
+            os.kill(s.app_pid(), 9)
+            s.app.wait(5)
+            wait_for("our nodes to be removed", lambda: not s.graph().ours())
+        check((s.root / "run/EasyEffectsServer").exists(), "the old socket was expected here, so this proves nothing")
+        s.start()
+        wait_for("the last preset", lambda: s.command("-a", "output").stdout.strip() == "p", 5)
+        change = audio.rms_db(audio.middle(s.capture(audio.padded(signal)))) - audio.rms_db(audio.middle(signal))
+        check(abs(change + 6) < 0.1, f"the effects do not work after the restart: {change:.2f} dB")
+        s.stop()
+
+
+@test(cases=("alone", "running"))
+def without_display(t, name):
+    """The commands work in a terminal without a graphical session, for example over ssh. Issue 5277."""
+    running = name.endswith("running")
+    # Commands that can only talk to an application that is already there
+    talk = (["-s"], ["-b", "3"], ["-l", "p"], ["-a", "output"], ["-b", "1"], ["-b", "2"]) if running else ()
+    failed = []
+    with t.session() as s:
+        s.write_preset("p", [("equalizer#0", BOOST)])
+        if running:
+            begin(s)
+        env = {k: v for k, v in s.env.items() if k not in ("QT_QPA_PLATFORM", "DISPLAY", "WAYLAND_DISPLAY")}
+        for arguments in (["--version"], ["--help"], ["-p"], *talk):
+            r = subprocess.run([s.binary, *arguments], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                               timeout=20)
+            if r.returncode != 0 or (arguments[0] not in ("-l", "-b") and not r.stdout.strip()):
+                failed.append(f"{' '.join(arguments)} returned {r.returncode}")
+        if running:
+            check(last_preset(s) == "p", "the preset was not loaded")
+            s.stop()
+    check(not failed, "; ".join(failed))
+
+
+@test(gui=True, cases=("style", "controls", "both", "icons"))
+def themes(t, name):
+    """The window opens whatever theme the user has chosen for other applications. Issue 5464."""
+    kind = name.split(".")[1]
+    values = {"style": {"QT_STYLE_OVERRIDE": "nothing"}, "controls": {"QT_QUICK_CONTROLS_STYLE": "nothing"},
+              "both": {"QT_STYLE_OVERRIDE": "breeze", "QT_QUICK_CONTROLS_STYLE": "org.kde.desktop"},
+              "icons": {"QT_QPA_PLATFORMTHEME": "nothing", "XDG_CURRENT_DESKTOP": "nothing"}}[kind]
+    with t.session() as s:
+        s.env.update(values)
+        begin(s)
+        wait_for("the window", lambda: s.run("xdotool", "search", "--onlyvisible", "--name", "Easy Effects",
+                                             check=False).stdout.strip(), 20)
+        time.sleep(1)
+        s.check_alive()
+        s.stop()
+
+
+# 2. No sound
+
+
+def channels(samples):
+    """Level of the tone that belongs to each channel of the browser of the tests, and of the one that does not."""
+    return [audio.level_at(samples[:, c], f) for c, f in ((0, 440), (1, 620), (0, 620), (1, 440))]
+
+
+@test(cases=("effects", "empty", "bypass", "default", "always_linked"))
+def pause_and_resume(t, name):
+    """Both channels are heard every time that an application plays again after a pause.
+    Issues 5036, 5175, 5348, 4938, 5291, 5052, 4998, 5326."""
+    kind = name.split(".")[1]
+    rng = random.Random(t.seed)
+    failed, cycles = [], int(60 * max(t.minutes, 0.5))
+    with t.session() as s:
+        begin(s, {"p": [] if kind == "empty" else [("equalizer#0", equalizer(a=(100, 0))), ("limiter#0", {})]},
+              load="p", EffectsPipelines={**NO_INPUT, "outputInactivityTimeout": 1,
+                                          "outputInactivityTimerEnable": kind != "always_linked"})
+        s.start_pulse()
+        s.set_default("sink", SINK if kind == "default" else "speakers")
+        if kind == "bypass":
+            s.command("--bypass", "1")
+        first, number = s.browser("video"), 0
+        for n in range(cycles):
+            # The effects are released after one second. Many of the pauses end around that moment.
+            pause = rng.choice((rng.uniform(0, 0.3), rng.uniform(0.9, 1.4), rng.uniform(1.4, 3)))
+            what = rng.choice(("resume", "new player", "replaced"))
+            if what == "resume":
+                first.pause()
+                time.sleep(pause)
+                first.play()
+            elif what == "new player":
+                first.pause()
+                time.sleep(pause)
+                number += 1
+                other = s.browser(f"other{number}")
+                first.quit()
+                first = other
+            else:
+                first.quit()
+                time.sleep(pause)
+                number += 1
+                first = s.browser(f"other{number}")
+            time.sleep(0.8)
+            with s.record("speakers") as r:
+                time.sleep(0.5)
+            x = r.samples[-int(0.3 * audio.RATE):]
+            left, right, left_leak, right_leak = channels(x) if len(x) else [-240] * 4
+            if min(left, right) < -30 or max(left_leak, right_leak) > -60:
+                failed.append(f"{n}: {what} after {pause:.2f} s gave {left:.0f} and {right:.0f} dB")
+                s.dump(f"failed{n}")
+            s.check_alive()
+        first.quit()
+        t.note(f"{cycles} times, seed {t.seed}")
+        s.stop()
+    check(not failed, f"{len(failed)} of {cycles} failed. {'; '.join(failed[:4])}")
+
+
+@test(cases=("late", "returns", "returns_in_bypass"))
+def microphone_arrives(t, name):
+    """A microphone that appears after we started, or that comes back, is processed at once. Issues 5328, 4932, 1083."""
+    kind = name.split(".")[1]
+    with t.session() as s:
+        s.add_device("speakers")
+        s.add_device("builtin", "Audio/Source/Virtual")
+        if kind != "late":
+            s.add_device("mic", "Audio/Source/Virtual")
+        s.set_default("source", "builtin")
+        s.write_settings(StreamOutputs=OUTPUT,
+                         StreamInputs={"plugins": "equalizer#0", "inputDevice": "mic", "useDefaultInputDevice": False},
+                         EffectsPipelines={"enableInputPipeline": True})
+        s.start()
+        if kind == "returns_in_bypass":
+            s.command("--bypass", "1")
+        with s.record(SOURCE, monitor=False):
+            for _ in range(8 if kind != "late" else 1):
+                if kind != "late":
+                    wait_for("the microphone to be processed", lambda: s.graph().reaches("mic", SOURCE))
+                    s.remove_device("mic")
+                    time.sleep(1)
+                s.add_device("mic", "Audio/Source/Virtual")
+                wait_for("the microphone that has arrived", lambda: s.graph().reaches("mic", SOURCE), 8)
+                time.sleep(0.5)
+                check(s.graph().reaches("mic", SOURCE), "the microphone was released again")
+        s.stop()
+
+
+@test(cases=("late", "returns", "saved"))
+def output_arrives(t, name):
+    """Players are heard in a device that appears after we started. Issues 4932, 1083, 2480."""
+    kind = name.split(".")[1]
+    with t.session() as s:
+        s.add_device("other")
+        if kind == "returns":
+            s.add_device("headset")
+        s.write_preset("p", [("equalizer#0", BOOST)])
+        s.write_settings(StreamOutputs={"useDefaultOutputDevice": kind != "saved", "outputDevice": "headset"},
+                         EffectsPipelines={**NO_INPUT, "outputInactivityTimeout": 1})
+        s.start()
+        s.load_preset("p")
+        s.play(np.tile(audio.stereo(audio.tone(440, 5, -20)), (24, 1)))
+        for _ in range(8):
+            if "headset" in s.graph().nodes:
+                s.remove_device("headset")
+                time.sleep(1)
+            s.add_device("headset")
+            if kind != "saved":
+                s.set_default("sink", "headset")
+            wait_for("the sound in the device that has arrived", lambda: s.graph().reaches("test_player", "headset"), 8)
+            time.sleep(0.5)
+            with s.record("headset") as r:
+                time.sleep(0.5)
+            check(audio.rms_db(r.samples[-4800:]) > -40, "the device is linked but silent")
+        s.stop()
+
+
+@test()
+def echo_canceller_output_changes(t, name):
+    """The echo canceller of the microphone follows the output device, and nothing goes silent. Issues 5103, 5095."""
+    with t.session() as s:
+        for device in ("speakers", "headset"):
+            s.add_device(device)
+        s.add_device("mic", "Audio/Source/Virtual")
+        s.set_default("source", "mic")
+        s.set_default("sink", "speakers")
+        s.write_preset("p", [("echo_canceller#0", {})], "input")
+        s.write_settings(StreamOutputs={"useDefaultOutputDevice": True}, StreamInputs={"useDefaultInputDevice": True},
+                         EffectsPipelines={"enableInputPipeline": True})
+        s.start()
+        s.load_preset("p", "input")
+        s.play(np.tile(audio.stereo(audio.tone(440, 5, -20)), (24, 1)))
+        canceller = lambda device: any(x.startswith("ee_sie_echo_canceller") for x in s.graph().targets_of(device))
+        with s.record(SOURCE, monitor=False):
+            wait_for("the echo canceller to listen to the first device", lambda: canceller("speakers"))
+            for n in range(8):
+                device, old = ("headset", "speakers") if n % 2 == 0 else ("speakers", "headset")
+                s.set_default("sink", device)
+                wait_for(f"the sound in {device}", lambda: s.graph().reaches("test_player", device))
+                wait_for(f"the echo canceller to listen to {device}", lambda: canceller(device), 6)
+                check(not canceller(old), f"it still listens to {old}")
+                check(s.graph().reaches("mic", SOURCE), "the microphone is not processed anymore")
+                with s.record(device, "checker") as r:
+                    time.sleep(0.6)
+                check(audio.rms_db(r.samples[-4800:]) > -40, f"there is no sound in {device}")
+        s.stop()
+
+
+@test()
+def one_device_at_a_time(t, name):
+    """When our sink is the default one, the sound goes only to the device in use, also after a pause. Issue 5352."""
+    with t.session() as s:
+        s.add_device("speakers")
+        s.add_device("headset")
+        s.set_default("sink", "speakers")
+        s.write_settings(StreamOutputs={"useDefaultOutputDevice": True},
+                         EffectsPipelines={**NO_INPUT, "outputInactivityTimeout": 1})
+        s.start()
+        s.start_pulse()
+        s.set_default("sink", SINK)
+        first, twice, samples = s.browser("video"), 0, 0
+        for n in range(8):
+            first.pause()
+            time.sleep(1.6)
+            first.play()
+            end = time.monotonic() + 1.2
+            while time.monotonic() < end:
+                g = s.graph()
+                devices = [d for d in ("speakers", "headset") if g.reaches("video", d)]
+                samples += 1
+                twice += len(devices) > 1
+            check(len(devices) == 1, f"after the pause {n + 1} the sound goes to {devices or 'no device'}")
+        first.quit()
+        check(not twice, f"the sound went to two devices in {twice} of {samples} looks")
+        s.stop()
