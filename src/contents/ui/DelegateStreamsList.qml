@@ -111,7 +111,9 @@ Kirigami.AbstractCard {
                         else if (root.mediaClass === "Stream/Input/Audio")
                             return !DbMain.processAllInputs;
                     }
-                    onCheckedChanged: {
+                    // Only what the user does. The state also changes when another program moves the stream,
+                    // or when this item is used again for a different one.
+                    onToggled: {
                         if (checked === true && !root.isBlocklisted) {
                             if (root.mediaClass === "Stream/Output/Audio")
                                 PwManager.connectStreamOutput(root.model.id);
@@ -128,7 +130,7 @@ Kirigami.AbstractCard {
                     checked: root.isBlocklisted
                     Controls.ToolTip.text: i18n("Add %1 to excluded applications", root.name)
                     Controls.ToolTip.visible: hovered
-                    onCheckedChanged: {
+                    onToggled: {
                         if (root.model.isBlocklisted !== checked)
                             root.model.isBlocklisted = checked;
                     }
@@ -144,7 +146,7 @@ Kirigami.AbstractCard {
                     icon.name: checked ? "audio-volume-muted-symbolic" : "audio-volume-high-symbolic"
                     checkable: true
                     checked: root.mute
-                    onCheckedChanged: {
+                    onToggled: {
                         if (checked !== root.mute)
                             PwManager.setNodeMute(root.serial, checked);
                     }

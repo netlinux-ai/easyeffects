@@ -13,7 +13,7 @@ from xml.etree import ElementTree
 import numpy as np
 
 import audio
-from scenarios import (BOOST, COMPRESSOR, EFFECTS, NO_INPUT, OUTPUT, begin, begin_input, equalizer, has_memory_checker,
+from scenarios import (BOOST, COMPRESSOR, EFFECTS, NO_INPUT, OUTPUT, Interface, begin, equalizer, has_memory_checker,
                        last_preset, test)
 from session import SINK, SOURCE, Failure, check, wait_for
 
@@ -641,6 +641,50 @@ def chosen_destination(t, name):
             time.sleep(0.6)
             to = s.graph().targets_of("test_player")
             check(to == ["virtual_channel"], f"the player was taken to {to}")
+        s.stop()
+
+
+@test(gui=True)
+def enabled_streams_stay(t, name):
+    """A recorder or player that the user has enabled stays like that when the window shows something else, or is closed.
+    Issues 4924, 5253, 5257."""
+    with t.session() as s:
+        s.add_device("speakers")
+        s.add_device("mic", "Audio/Source/Virtual")
+        s.set_default("sink", "speakers")
+        s.set_default("source", "mic")
+        s.write_settings(StreamOutputs=OUTPUT, StreamInputs={"inputDevice": "mic", "visiblePage": "streamsPage"},
+                         EffectsPipelines={"enableInputPipeline": True, "processAllInputs": False,
+                                           "processAllOutputs": False},
+                         Window={"visiblePage": "inputPage"})
+        s.start()
+        ui = Interface(s)
+        others = [s.spawn(["pw-record", "--target", "mic", "-P", "{ node.name=another%d application.name=app%d }" % (i, i),
+                           "/dev/null"], "others") for i in range(5)]
+        time.sleep(1)
+        with s.record("mic", monitor=False):
+            # All of them are enabled. The list is longer than the window.
+            names = ["test_recorder", *(f"another{i}" for i in range(5))]
+            enabled = lambda: [n for n in names if s.graph().sources_of(n) == [SOURCE]]
+            ui.click("Enable")
+            chosen = wait_for("one of them to be enabled", enabled, 5)
+            same = lambda when: check(enabled() == chosen, f"{when} the enabled ones are {enabled()} and not {chosen}")
+            time.sleep(1)
+            same("later")
+            s.run("xdotool", "mousemove", "600", "300", "click", "--repeat", "15", "--delay", "40", "5")
+            time.sleep(1)
+            same("after scrolling down")
+            s.run("xdotool", "mousemove", "600", "300", "click", "--repeat", "15", "--delay", "40", "4")
+            time.sleep(1)
+            same("after scrolling up")
+            for page in ("Players", "Output", "Input", "Recorders"):
+                ui.click(page)
+                same(f"in the page {page}")
+            s.command("--hide-window")
+            time.sleep(1.5)
+            same("without the window")
+        for p in others:
+            p.terminate()
         s.stop()
 
 
