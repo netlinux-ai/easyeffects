@@ -628,6 +628,22 @@ def session_manager_restart(t, name):
         s.stop()
 
 
+@test(cases=("1", "2", "3"))
+def session_manager_answers(t, name):
+    """The session manager configures our sink while we are asking it for the metadata. PipeWire stops reading what a
+    program sends while it waits for another one, so they could wait for each other forever. It happened once in 35."""
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", BOOST)]}, load="p")
+        for n in range(40):
+            s.restart_session_manager()
+            s.run("pw-metadata")
+            s.check_alive()
+        player = s.play(audio.stereo(audio.tone(440, 5, -20)))
+        wait_for("a player to reach the device", lambda: s.graph().reaches("test_player", "speakers"))
+        player.terminate()
+        s.stop()
+
+
 @test()
 def ready_quickly(t, name):
     """The sink can be used soon after the start, also without a session manager."""

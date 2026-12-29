@@ -112,8 +112,6 @@ class Manager : public QObject {
 
   std::atomic<bool> connection_lost = false;
 
-  spa_hook metadata_listener{};
-
   QString defaultInputDeviceName, defaultOutputDeviceName;
 
   NodeInfo ee_sink_node, ee_source_node;

@@ -32,9 +32,12 @@
 #include <qtypes.h>
 #include <spa/utils/dict.h>
 #include <spa/utils/hook.h>
+#include <spa/utils/result.h>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <format>
 #include <nlohmann/json.hpp>
 #include <nlohmann/json_fwd.hpp>
@@ -45,8 +48,86 @@
 
 namespace pw {
 
-auto MetadataManager::register_metadata(pw_registry* registry, uint32_t id, [[maybe_unused]] const char* type, const spa_dict* props)
-    -> bool {
+MetadataManager::MetadataManager() {
+  core_events.version = PW_VERSION_CORE_EVENTS;
+
+  core_events.done = [](void* data, uint32_t id, int seq) {
+    if (auto* const mm = static_cast<MetadataManager*>(data); id == PW_ID_CORE) {
+      mm->last_seq = seq;
+
+      pw_thread_loop_signal(mm->thread_loop, false);
+    }
+  };
+
+  core_events.error = [](void* data, uint32_t id, [[maybe_unused]] int seq, int res, const char* message) {
+    util::warning(std::format("Error in the connection of the metadata: {} {}", spa_strerror(res), message));
+
+    if (auto* const mm = static_cast<MetadataManager*>(data); id == PW_ID_CORE && res == -EPIPE) {
+      mm->failed = true;
+
+      pw_thread_loop_signal(mm->thread_loop, false);
+    }
+  };
+
+  registry_events.version = PW_VERSION_REGISTRY_EVENTS;
+
+  registry_events.global = [](void* data, uint32_t id, [[maybe_unused]] uint32_t permissions, const char* type,
+                              [[maybe_unused]] uint32_t version, const spa_dict* props) {
+    if (id != SPA_ID_INVALID && std::strcmp(type, PW_TYPE_INTERFACE_Metadata) == 0) {
+      static_cast<MetadataManager*>(data)->register_metadata(id, props);
+    }
+  };
+}
+
+auto MetadataManager::connect_to_server(pw_context* context, pw_thread_loop* loop) -> bool {
+  thread_loop = loop;
+
+  core = pw_context_connect(context, nullptr, 0);
+
+  if (core == nullptr) {
+    return false;
+  }
+
+  pw_core_add_listener(core, &core_listener, &core_events, this);  // NOLINT
+
+  registry = pw_core_get_registry(core, PW_VERSION_REGISTRY, 0);
+
+  if (registry == nullptr) {
+    return false;
+  }
+
+  pw_registry_add_listener(registry, &registry_listener, &registry_events, this);  // NOLINT
+
+  return true;
+}
+
+void MetadataManager::sync() {
+  if (core == nullptr || failed) {
+    return;
+  }
+
+  const auto seq = pw_core_sync(core, PW_ID_CORE, 0);  // NOLINT
+
+  if (seq < 0) {
+    return;
+  }
+
+  // The answer depends on the session manager, that may be stopped
+
+  timespec end;
+
+  pw_thread_loop_get_time(thread_loop, &end, 3 * SPA_NSEC_PER_SEC);
+
+  while (last_seq != seq && !failed) {
+    if (pw_thread_loop_timed_wait_full(thread_loop, &end) != 0) {
+      util::warning("The session manager is not answering");
+
+      return;
+    }
+  }
+}
+
+void MetadataManager::register_metadata(uint32_t id, const spa_dict* props) {
   if (const auto* name = spa_dict_lookup(props, PW_KEY_METADATA_NAME)) {
     util::debug(std::format("Found metadata: {}", name));
 
@@ -57,20 +138,16 @@ auto MetadataManager::register_metadata(pw_registry* registry, uint32_t id, [[ma
 
       targets.clear();
 
-      if (bind(registry, id)) {
+      if (bind(id)) {
         util::debug("Successfully registered default metadata");
-
-        return true;
+      } else {
+        util::warning("pw_registry_bind returned a null metadata object");
       }
-
-      util::warning("pw_registry_bind returned a null metadata object");
     }
   }
-
-  return false;
 }
 
-auto MetadataManager::bind(pw_registry* registry, uint32_t id) -> bool {
+auto MetadataManager::bind(uint32_t id) -> bool {
   if (metadata != nullptr) {
     spa_hook_remove(&metadata_listener);
 
@@ -79,8 +156,8 @@ auto MetadataManager::bind(pw_registry* registry, uint32_t id) -> bool {
 
   metadata_id = id;
 
-  metadata = static_cast<pw_metadata*>(
-      pw_registry_bind(registry, id, PW_TYPE_INTERFACE_Metadata, PW_VERSION_METADATA, 0));
+  metadata =
+      static_cast<pw_metadata*>(pw_registry_bind(registry, id, PW_TYPE_INTERFACE_Metadata, PW_VERSION_METADATA, 0));
 
   if (metadata == nullptr) {
     return false;
@@ -91,8 +168,8 @@ auto MetadataManager::bind(pw_registry* registry, uint32_t id) -> bool {
   return true;
 }
 
-void MetadataManager::refresh(pw_registry* registry) {
-  if (metadata == nullptr) {
+void MetadataManager::refresh() {
+  if (metadata == nullptr || failed) {
     return;
   }
 
@@ -100,7 +177,7 @@ void MetadataManager::refresh(pw_registry* registry) {
 
   targets.clear();
 
-  bind(registry, metadata_id);
+  bind(metadata_id);
 }
 
 auto MetadataManager::on_metadata_property(void* data,
@@ -253,9 +330,27 @@ void MetadataManager::destroy_metadata() {
   if (metadata != nullptr) {
     util::debug("Destroying PipeWire metadata...");
 
+    spa_hook_remove(&metadata_listener);
+
     pw_proxy_destroy(reinterpret_cast<pw_proxy*>(metadata));
 
     metadata = nullptr;
+  }
+
+  if (registry != nullptr) {
+    spa_hook_remove(&registry_listener);
+
+    pw_proxy_destroy(reinterpret_cast<pw_proxy*>(registry));
+
+    registry = nullptr;
+  }
+
+  if (core != nullptr) {
+    spa_hook_remove(&core_listener);
+
+    pw_core_disconnect(core);
+
+    core = nullptr;
   }
 }
 

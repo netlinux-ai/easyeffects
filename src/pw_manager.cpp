@@ -136,12 +136,6 @@ void on_registry_global(void* data,
     return;
   }
 
-  if (std::strcmp(type, PW_TYPE_INTERFACE_Metadata) == 0) {
-    pm->metadata_manager.register_metadata(pm->registry, id, type, props);
-
-    return;
-  }
-
   if (std::strcmp(type, PW_TYPE_INTERFACE_Device) == 0) {
     pm->device_manager.register_device(pm->registry, id, type, props);
 
@@ -471,6 +465,10 @@ Manager::Manager(QObject* parent)
 
   pw_registry_add_listener(registry, &registry_listener, &registry_events, this);  // NOLINT
 
+  if (!metadata_manager.connect_to_server(context, thread_loop)) {
+    util::fatal("Could not create the connection of the metadata");
+  }
+
   if (ee_sink_node.id == SPA_ID_INVALID || ee_source_node.id == SPA_ID_INVALID) {
     auto r = NodeManager::load_virtual_devices(core);
 
@@ -588,8 +586,9 @@ Manager::Manager(QObject* parent)
 
         for (const auto& node : model_nodes.get_list()) {
           if (node.media_class == tags::pipewire::media_class::output_stream) {
-            if (const auto settings = stream_settings(); DbMain::processAllOutputs() && !node.is_blocklisted &&
-                                                         !settings.output_sink_blocklist.contains(settings.output_device)) {
+            if (const auto settings = stream_settings();
+                DbMain::processAllOutputs() && !node.is_blocklisted &&
+                !settings.output_sink_blocklist.contains(settings.output_device)) {
               connectStreamOutput(node.id);
             }
           } else if (node.media_class == tags::pipewire::media_class::input_stream &&
@@ -626,7 +625,7 @@ Manager::Manager(QObject* parent)
 
     lock();
 
-    metadata_manager.refresh(registry);
+    metadata_manager.refresh();
 
     unlock();
   });
@@ -639,6 +638,8 @@ Manager::Manager(QObject* parent)
 
   for (int n = 0; n < 2; n++) {
     lock();
+
+    metadata_manager.sync();
 
     sync_wait_unlock();
   }
@@ -656,7 +657,6 @@ Manager::~Manager() {
 
   spa_hook_remove(&registry_listener);
   spa_hook_remove(&core_listener);
-  spa_hook_remove(&metadata_listener);
 
   metadata_manager.destroy_metadata();
 

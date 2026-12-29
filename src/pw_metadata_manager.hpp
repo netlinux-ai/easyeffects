@@ -40,7 +40,7 @@ class MetadataManager : public QObject {
   Q_OBJECT
 
  public:
-  explicit MetadataManager() = default;
+  explicit MetadataManager();
   ~MetadataManager() override = default;
 
   MetadataManager(const MetadataManager&) = delete;
@@ -48,7 +48,20 @@ class MetadataManager : public QObject {
   MetadataManager(const MetadataManager&&) = delete;
   auto operator=(const MetadataManager&&) -> MetadataManager& = delete;
 
-  auto register_metadata(pw_registry* registry, uint32_t id, const char* type, const spa_dict* props) -> bool;
+  /**
+   * The metadata has a connection to the server for itself. While a program is
+   * binding it the server does not read what that program sends, until the
+   * session manager answers. In the same way the session manager is not read
+   * while it waits for the answer of a node that it has configured. If that is
+   * our node (see SingleNode), and we used the same connection for both,
+   * everybody would wait forever, and no application would be heard.
+   *
+   * To be called with PipeWire's loop locked.
+   */
+  auto connect_to_server(pw_context* context, pw_thread_loop* loop) -> bool;
+
+  // Wait until the server has answered to everything that we have asked. To be called with PipeWire's loop locked.
+  void sync();
 
   void set_property(uint32_t id, const char* key, const char* type, const char* value) const;
 
@@ -61,7 +74,7 @@ class MetadataManager : public QObject {
    * PipeWire does not send the changes to the others. So we may have lost some
    * of them. To be called with PipeWire's loop locked.
    */
-  void refresh(pw_registry* registry);
+  void refresh();
 
   // Where a stream has to be linked to, and when that was decided
 
@@ -101,7 +114,22 @@ class MetadataManager : public QObject {
 
   std::map<uint32_t, Target> targets, old_targets;
 
-  auto bind(pw_registry* registry, uint32_t id) -> bool;
+  auto bind(uint32_t id) -> bool;
+
+  void register_metadata(uint32_t id, const spa_dict* props);
+
+  pw_thread_loop* thread_loop = nullptr;
+  pw_core* core = nullptr;
+  pw_registry* registry = nullptr;
+
+  int last_seq = 0;  // the last answer of the server
+
+  bool failed = false;
+
+  spa_hook core_listener{}, registry_listener{};
+
+  pw_core_events core_events{};
+  pw_registry_events registry_events{};
 
   std::atomic_bool default_sink_is_easyeffects_sink_value = false;
   std::atomic_bool default_source_is_easyeffects_source_value = false;
