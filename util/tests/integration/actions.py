@@ -10,7 +10,7 @@ import numpy as np
 import audio
 from reports import gain
 from scenarios import NO_INPUT, OUTPUT, SINK, SOURCE, Interface, begin, last_preset, test
-from session import Failure, Skip, check, wait_for
+from session import Failure, Skip, SoundCard, check, wait_for
 
 SOFA = Path("/usr/share/libmysofa/default.sofa")
 
@@ -422,4 +422,190 @@ def import_noise_model(t, name):
             time.sleep(1)
             s.check_alive()
         check((folder / "my model.rnnn").read_text() == "not checked here", "the model was damaged")
+        s.stop()
+
+
+@test(cases=("output", "input", "restart", "other_part", "unplugged", "quickly"))
+def headphones(t, name):
+    """Speakers and headphones on the same card have their own presets, that are loaded when the plug is used."""
+    kind = name.split(".")[1]
+    way = "input" if kind == "input" else "output"
+    device, media_class = ("mic", "Audio/Source/Virtual") if way == "input" else ("analog", "Audio/Sink")
+    with t.session() as s:
+        s.add_device("speakers")
+        card = SoundCard(s)
+        direction = "in" if way == "input" else "out"
+        plug = lambda what, part=0: card.route(f"analog-{what.lower()}", what, direction, part)
+        plug("Speakers")
+        s.add_device(device, media_class, card)
+        for preset, db in (("for speakers", -6.0), ("for headphones", -9.0), ("fallback", -3.0)):
+            s.write_preset(preset, gain(db), way)
+        s.write_autoload(device, "for speakers", way, "Speakers")
+        s.write_autoload(device, "for headphones", way, "Headphones")
+        fallback = {f"{way}AutoloadingUsesFallback": True, f"{way}AutoloadingFallbackPreset": "fallback"}
+        settings = {"StreamOutputs": {**OUTPUT, "outputDevice": "speakers" if way == "input" else device},
+                    "StreamInputs": {"inputDevice": "mic", "useDefaultInputDevice": False},
+                    "EffectsPipelines": {"enableInputPipeline": way == "input"}, "Window": fallback}
+        s.write_settings(**settings)
+        s.start()
+
+        def expect(preset, why):
+            try:
+                wait_for(why, lambda: last_preset(s, way) == preset, 6)
+            except Failure:
+                raise Failure(f"{why}: the preset is {last_preset(s, way)!r} and not {preset!r}") from None
+            time.sleep(1.5)
+            check(last_preset(s, way) == preset, f"{why}: later the preset changed to {last_preset(s, way)!r}")
+
+        expect("for speakers", "after the start")
+        if kind in ("output", "input"):
+            for _ in range(3):
+                plug("Headphones")
+                expect("for headphones", "with the headphones")
+                plug("Speakers")
+                expect("for speakers", "without the headphones")
+            plug("Line")
+            expect("fallback", "with something that has no preset")
+        elif kind == "restart":
+            for what in ("Headphones", "Speakers", "Headphones"):
+                s.stop()
+                plug(what)
+                s.start()
+                expect(f"for {what.lower()}", f"after a start with the {what.lower()}")
+        elif kind == "other_part":  # for example the digital output of the same card
+            s.add_device("digital", "Audio/Sink", card, 1)
+            plug("Headphones", 1)
+            expect("for speakers", "when another part of the card changes")
+            plug("Headphones")
+            expect("for headphones", "with the headphones")
+        elif kind == "unplugged":  # the whole card leaves, like one with USB
+            for _ in range(2):
+                s.remove_device(device)
+                card.unplug()
+                time.sleep(1)
+                card = SoundCard(s)
+                plug("Headphones")
+                s.add_device(device, media_class, card)
+                expect("for headphones", "after the card came back")
+        elif kind == "quickly":  # a bad contact
+            for n in range(15):
+                plug("Headphones" if n % 2 == 0 else "Speakers")
+                time.sleep(0.05)
+            expect("for headphones", "after many quick changes")
+        s.check_log()
+        s.stop()
+
+
+@test(gui=True, cases=("mid", "side", "left", "right"))
+def equalizer_one_channel(t, name):
+    """With separate channels, the files of Equalizer APO are read into the visible channel, and written from it."""
+    chosen = name.split(".")[1]
+    effect, sides, view, split = {
+        True: ("midside_equalizer", ("mid", "side"), "viewMidChannel", "Split mid/side"),
+        False: ("equalizer", ("left", "right"), "viewLeftChannel", "Split channels")}[chosen in ("mid", "side")]
+    other = sides[1 - sides.index(chosen)]
+    with t.session() as s:
+        begin(s, {"p": [(f"{effect}#0", {})]}, load="p", **EFFECT_PAGE)
+        ui = Interface(s)
+        number = lambda n: float(s.get_property(f"{effect}#0", n))
+
+        def bands(side):
+            return [(round(number(f"{side}:band{n}Frequency"), 1), round(number(f"{side}:band{n}Gain"), 1))
+                    for n in range(int(number("numBands")))]
+
+        def button(text):
+            ui.click("More Actions")
+            ui.click(text, 1.5)
+
+        def expect(what, wanted, side=chosen):
+            try:
+                wait_for(what, lambda: bands(side)[:len(wanted)] == wanted, 5)
+            except Failure:
+                raise Failure(f"{what}: {side} has {bands(side)[:len(wanted)]} instead of {wanted}") from None
+
+        # Without separate channels both get the same
+        (s.root / "graphic.txt").write_text("GraphicEQ: 1000 3; 100 -2; 8000 -1")
+        button("Import APO (GraphicEQ)")
+        write_path(s, s.root / "graphic.txt")
+        for side in sides:
+            expect("the bands of the graphic equalizer", [(1000, 3), (100, -2), (8000, -1)], side)
+        button("Sort bands")
+        for side in sides:
+            expect("the bands in order", [(100, -2), (1000, 3), (8000, -1)], side)
+
+        button(split)
+        wait_for("separate channels", lambda: s.get_property(f"{effect}#0", "splitChannels") == "true", 5)
+        if chosen == sides[1]:
+            ui.click(sides[0].capitalize(), 1.0)
+            ui.click(sides[1].capitalize(), 1.0)
+            wait_for("the other channel", lambda: s.get_property(f"{effect}#0", view) == "false", 5)
+        before = bands(other)
+
+        (s.root / "first.txt").write_text("Preamp: -3 dB\nFilter 1: ON PK Fc 2000 Hz Gain 5 dB Q 1.0\n"
+                                          "Filter 2: ON LSC Fc 90 Hz Gain 2 dB Q 0.7\n")
+        button("Import APO")
+        write_path(s, s.root / "first.txt")
+        expect("the imported bands", [(2000, 5), (90, 2)])
+        check(bands(other) == before, f"the {other} channel has changed: {bands(other)} and before {before}")
+
+        button("Export APO")
+        write_path(s, s.root)
+        ui.type(">File name", "second.txt")
+        ui.click("Save", 1.5)
+        text = wait_for("the exported file", lambda: (s.root / "second.txt").exists()
+                        and (s.root / "second.txt").read_text(), 5)
+        t.note(text.replace("\n", "; "))
+        check("2000" in text and "90" in text and "8000" not in text, f"another channel was exported: {text}")
+
+        button("Sort bands")
+        wait_for("the bands in order", lambda: sorted(bands(chosen)) == bands(chosen), 5)
+        button("Flat response")
+        for side in sides:
+            wait_for(f"the flat response of {side}", lambda: not any(g for _, g in bands(side)), 5)
+        button("Calculate frequencies")
+        wait_for("the same frequencies", lambda: bands(sides[0]) == bands(sides[1]), 5)
+        s.check_log()
+        s.stop()
+
+
+@test(gui=True)
+def hearing_test(t, name):
+    """The hearing test plays the right tones in the right ear, and makes an equalizer from the answers."""
+    frequencies = (250, 500, 1000, 2000, 4000, 8000)
+    with t.session() as s:
+        begin(s, {"p": gain(0.0)}, load="p", **EFFECT_PAGE)
+        ui = Interface(s)
+        ui.click("More Actions")
+        ui.click("Hearing test", 1.5)
+        ui.click("I am using headphones")
+        ui.click("Start test", 1.5)
+        wrong = []
+        for ear in (0, 1):
+            for f in frequencies:
+                # The right ear hears the two last ones less, so they need a louder tone
+                level = -50 if ear and f >= 4000 else -60
+                if level != -60:
+                    ui.type("Tone level", str(level))
+                    s.run("xdotool", "key", "Return")
+                with s.record("speakers") as r:
+                    ui.click("Play tone", 1.2)
+                x = audio.trim(r.samples, 1e-4)
+                x = x[len(x) // 4:len(x) * 3 // 4]
+                heard = [audio.level_at(x[:, c], f) if len(x) > 4800 else -240 for c in (0, 1)]
+                if abs(heard[ear] - level) > 1 or heard[1 - ear] > -100:
+                    wrong.append(f"{f} Hz at {level} dB for ear {ear}: {heard[0]:.0f} and {heard[1]:.0f} dB")
+                ui.click("Record threshold", 0.7)
+        check(not wrong, "; ".join(wrong))
+        ui.click("Apply personalized EQ", 1.5)
+        value = lambda n: float(s.get_property("equalizer#0", n))
+        gains = {side: [round(value(f"{side}:band{n}Gain"), 1) for n in range(6)] for side in ("left", "right")}
+        t.note(f"{gains}, input {value('inputGain')} dB")
+        check(int(value("numBands")) == 6, "the equalizer has another number of bands")
+        check([round(value(f"left:band{n}Frequency")) for n in range(6)] == list(frequencies), "wrong frequencies")
+        check(gains["left"] == [0.0] * 6 and gains["right"][:4] == [0.0] * 4 and gains["right"][4] == gains["right"][5] > 0,
+              f"the gains do not fit the answers: {gains}")
+        # After the test the music is heard again
+        out = s.capture(audio.padded(audio.stereo(audio.tone(1000, 1, -20))))
+        check(audio.rms_db(audio.middle(out)) > -60, "nothing is heard after the test")
+        s.check_log()
         s.stop()

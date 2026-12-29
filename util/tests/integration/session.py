@@ -218,11 +218,13 @@ class Session:
 
     # Sound devices
 
-    def add_device(self, name, media_class="Audio/Sink"):
+    def add_device(self, name, media_class="Audio/Sink", card=None, card_device=0):
         # The monitor carries exactly what is played. So recordings are bit exact.
+        more = f"device.id={card.id} card.profile.device={card_device}" if card else ""
         self.run("pw-cli", "create-node", "adapter",
                  "{ factory.name=support.null-audio-sink node.name=%s node.description=%s media.class=%s "
-                 "object.linger=true audio.position=[FL FR] monitor.passthrough=true }" % (name, name, media_class))
+                 "object.linger=true audio.position=[FL FR] monitor.passthrough=true %s }"
+                 % (name, name, media_class, more))
         wait_for(f"the device {name}", lambda: len(self.graph().ports(name)) >= 4)
 
     def remove_device(self, name):
@@ -435,6 +437,37 @@ class Session:
             time.sleep(0.4)
         self.check_alive()
         return r.samples
+
+
+class SoundCard:
+    """A card with jacks, that is needed to know what happens when headphones are plugged."""
+
+    def __init__(self, session, name="card"):
+        program = session.root / "sound_card"
+        if shutil.which("cc") is None or shutil.which("pkg-config") is None:
+            raise Skip("there is no C compiler")
+        flags = session.run("pkg-config", "--cflags", "--libs", "libpipewire-0.3", check=False)
+        if flags.returncode:
+            raise Skip("the development files of PipeWire are not installed")
+        session.run("cc", "-o", str(program), str(Path(__file__).parent / "sound_card.c"), *flags.stdout.split(),
+                    timeout=60)
+        with open(session.artifacts / f"{name}.log", "ab") as f:
+            self.process = subprocess.Popen([str(program), name], env=session.env, stdin=subprocess.PIPE,
+                                            stdout=subprocess.PIPE, stderr=f, text=True)
+        session.processes.append(self.process)
+        answer = self.process.stdout.readline().strip()
+        check(answer.isdigit(), "the sound card could not be created")
+        self.id = int(answer)
+
+    def route(self, name, description, direction="out", device=0, available=True):
+        """What is in use now, for example the speakers or the headphones."""
+        self.process.stdin.write(f"{device} {direction} {device} {name} {'yes' if available else 'no'} {description}\n")
+        self.process.stdin.flush()
+        check(self.process.stdout.readline().strip() == "ok", "the sound card did not change its route")
+
+    def unplug(self):
+        self.process.stdin.close()
+        self.process.wait(5)
 
 
 class Browser:
