@@ -747,7 +747,9 @@ def sidechain_life(t, name):
         s.add_device("key")
         s.add_device("other")
         begin(s, {"two": [("compressor#0", duck), ("gate#0", opens)], "one": [("compressor#0", duck)],
-                  "none": [("equalizer#0", BOOST)]}, load="two")
+                  "none": [("equalizer#0", BOOST)]}, load="two",
+              # Nothing plays in some of the steps, and on a slow computer the effects would be released meanwhile
+              EffectsPipelines={**NO_INPUT, "outputInactivityTimeout": 600})
         s.set_property("compressor#0", "sidechainInputDevice", "key")
         s.set_property("gate#0", "sidechainInputDevice", "other")
         wait_for("both sidechains", lambda: ours("key") and ours("other"))
