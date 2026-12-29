@@ -1229,6 +1229,38 @@ def channels_together(t, name):
 
 
 @test()
+def late_channel(t, name):
+    """A channel that is linked later than the other one is not behind it afterwards. PipeWire keeps the blocks that
+    nobody has taken yet, and with every one of them the channel is a block late for as long as it plays.
+    Issue 4735."""
+    rng = np.random.default_rng(t.seed)
+    mono = audio.stereo(0.1 * np.convolve(rng.standard_normal(2 * audio.RATE), np.ones(8) / 8, "same"))
+    late = []
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", BOOST), ("limiter#0", {})]}, load="p")
+        player = s.play(np.tile(mono, (30, 1)))
+        wait_for("the sound to arrive", lambda: s.graph().reaches("test_player", "speakers"))
+        time.sleep(1)
+        ours = {x[0] for x in s.graph().port_links if x[2] == "speakers"}
+        check(len(ours) == 1, f"the device has several sources: {ours}")
+        links = [x for x in s.graph().port_links if x[0] in ours and x[2] == "speakers"]
+        for n, (node, port, _, other) in enumerate(2 * links):
+            s.run("pw-link", "-d", f"{node}:{port}", f"speakers:{other}")
+            time.sleep(0.7)
+            s.run("pw-link", f"{node}:{port}", f"speakers:{other}")
+            time.sleep(0.7)
+            with s.record("speakers") as r:
+                time.sleep(1.2)
+            x = r.samples[-audio.RATE // 2:]
+            check(np.abs(x).max(0).min() > 1e-4, f"a channel is silent after linking {port}")
+            if shift := audio.lag(x[:, 0], x[:, 1]):
+                late.append(f"{port}: {shift * 1000 / audio.RATE:.1f} ms")
+        player.terminate()
+        s.stop()
+    check(not late, f"a channel is late: {', '.join(late)}")
+
+
+@test()
 def record_our_sink(t, name):
     """What an application gets when it records our sink. In the single node it has the effects. With one node per
     effect it does not, because the sink is the first piece. Issue 5506."""
