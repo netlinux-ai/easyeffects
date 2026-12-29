@@ -27,7 +27,7 @@ Or without ctest, which is more convenient during development:
 They are not enabled by default because they take minutes and need more
 programs: `python3-numpy`, `pipewire`, `wireplumber` 0.5 or newer, and
 `dbus-daemon`. The interface tests also need `Xvfb`, `xdotool`, `python3-gi` and
-the Atspi introspection data. With `bubblewrap` the tests do not share the lock
+the Atspi introspection data. The emulated card of `headphones.*` needs a C compiler and the development files of PipeWire. With `bubblewrap` the tests do not share the lock
 that LSP plugins use in all the programs of the user, which can stop them. Tests whose requirements or effect plugins are not
 installed are reported as skipped.
 
@@ -70,6 +70,7 @@ Most tests run in two modes. `nodes` uses one PipeWire node per effect, and
 | `device_disappears`, `default_device_changes` | The sound goes to the right device |
 | `idle`, `pipewire_restart` | The device can sleep, old audio is not repeated, losing the sound server does not crash |
 | `session_manager_restart`, `ready_quickly` | Players reach the device after WirePlumber is restarted, and the sink does not take long to be usable |
+| `session_manager_answers.*` | PipeWire, WirePlumber and our sink never wait for each other. It restarts WirePlumber 40 times |
 | `other_streams_survive` | Unlinking the effects does not disconnect other applications |
 | `bad_samples.*`, `memory` | NaN and infinite samples do not silence the effects, and memory does not grow |
 | `sidechain.*`, `echo_canceller.*` | The effects that listen to a second device react to it |
@@ -80,6 +81,11 @@ Most tests run in two modes. `nodes` uses one PipeWire node per effect, and
 | `command_line`, `local_server`, `local_server_nonsense` | Commands answer what they should, and survive nonsense |
 | `blocklist` | Excluded applications are not moved |
 | `pages`, `effect_pages.*`, `input_switch` | The interface and the controls of every effect open without errors, and the switches act on the pipeline |
+| `headphones.*` | Plugging the headphones into the same card loads their preset. It uses `sound_card.c`, an emulated card with jacks |
+| `equalizer_buttons`, `equalizer_one_channel.*` | Import, export, sort and the other buttons of both equalizers, also with separate channels |
+| `hearing_test` | The right tones in the right ear, and an equalizer that fits the answers |
+| `manage_*`, `rename_impulse`, `import_*` | Presets, impulses, autoload and noise models are managed in the window |
+| `read_only_folder.*`, `deleted_folder.*` | Files that cannot be changed, or folders that disappear, do not end the application |
 | `self_check.*` | The harness notices defects made on purpose |
 
 ### When a test fails
