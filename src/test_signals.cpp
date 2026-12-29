@@ -60,10 +60,18 @@ void on_process(void* userdata, spa_io_position* position) {
 
   // util::warning("Processing: " + util::to_string(n_samples));
 
-  auto* out_left = static_cast<float*>(pw_filter_get_dsp_buffer(d->out_left, n_samples));
-  auto* out_right = static_cast<float*>(pw_filter_get_dsp_buffer(d->out_right, n_samples));
+  auto* out_left = filter_port::get_output(d->out_left, d->out_left->state, n_samples);
+  auto* out_right = filter_port::get_output(d->out_right, d->out_right->state, n_samples);
 
   if (out_left == nullptr || out_right == nullptr) {
+    // Do not send what was in the memory of the other one
+
+    for (auto* out : {out_left, out_right}) {
+      if (out != nullptr) {
+        std::fill_n(out, n_samples, 0.0F);
+      }
+    }
+
     return;
   }
 
@@ -164,14 +172,26 @@ void on_filter_state_changed(void* userdata,
   }
 }
 
+void on_io_changed([[maybe_unused]] void* userdata, void* port_data, uint32_t id, void* area, uint32_t size) {
+  if (port_data != nullptr) {
+    filter_port::on_io_changed(static_cast<TestSignals::port*>(port_data)->state, id, area, size);
+  }
+}
+
+void on_remove_buffer([[maybe_unused]] void* userdata, void* port_data, pw_buffer* buffer) {
+  if (port_data != nullptr) {
+    filter_port::on_remove_buffer(static_cast<TestSignals::port*>(port_data)->state, buffer);
+  }
+}
+
 const struct pw_filter_events filter_events = {
     .version = 0,
     .destroy = nullptr,
     .state_changed = on_filter_state_changed,
-    .io_changed = nullptr,
+    .io_changed = on_io_changed,
     .param_changed = nullptr,
     .add_buffer = nullptr,
-    .remove_buffer = nullptr,
+    .remove_buffer = on_remove_buffer,
     .process = on_process,
     .drained = nullptr,
     .command = nullptr,

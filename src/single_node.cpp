@@ -68,6 +68,18 @@ const pw_filter_events SingleNode::events = [] {
   e.param_changed = SingleNode::on_param_changed;
   e.process = SingleNode::on_process;
 
+  e.io_changed = [](void*, void* port, uint32_t id, void* area, uint32_t size) {
+    if (port != nullptr) {
+      filter_port::on_io_changed(static_cast<Port*>(port)->state, id, area, size);
+    }
+  };
+
+  e.remove_buffer = [](void*, void* port, pw_buffer* buffer) {
+    if (port != nullptr) {
+      filter_port::on_remove_buffer(static_cast<Port*>(port)->state, buffer);
+    }
+  };
+
   return e;
 }();
 
@@ -484,8 +496,8 @@ void SingleNode::on_process(void* userdata, spa_io_position* position) {
     std::swap(right_in, right_out);
   }
 
-  auto* left = static_cast<float*>(pw_filter_get_dsp_buffer(self->out[0], n_samples));
-  auto* right = static_cast<float*>(pw_filter_get_dsp_buffer(self->out[1], n_samples));
+  auto* left = filter_port::get_output(self->out[0], self->out[0]->state, n_samples);
+  auto* right = filter_port::get_output(self->out[1], self->out[1]->state, n_samples);
 
   if (left != nullptr) {
     std::ranges::copy(left_in, left);

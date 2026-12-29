@@ -1230,34 +1230,37 @@ def channels_together(t, name):
 
 @test()
 def late_channel(t, name):
-    """A channel that is linked later than the other one is not behind it afterwards. PipeWire keeps the blocks that
-    nobody has taken yet, and with every one of them the channel is a block late for as long as it plays.
-    Issue 4735."""
+    """The channels are together after our output is linked again. The two links are not ready at the same moment, and
+    PipeWire keeps the blocks that nobody has taken yet. With every one of them the channel was a block late for as
+    long as it played. With small blocks more of them fit in that moment. Issue 4735."""
     rng = np.random.default_rng(t.seed)
     mono = audio.stereo(0.1 * np.convolve(rng.standard_normal(2 * audio.RATE), np.ones(8) / 8, "same"))
     late = []
     with t.session() as s:
         begin(s, {"p": [("equalizer#0", BOOST), ("limiter#0", {})]}, load="p")
+        s.set_clock(force_quantum=128)
         player = s.play(np.tile(mono, (30, 1)))
         wait_for("the sound to arrive", lambda: s.graph().reaches("test_player", "speakers"))
         time.sleep(1)
-        ours = {x[0] for x in s.graph().port_links if x[2] == "speakers"}
-        check(len(ours) == 1, f"the device has several sources: {ours}")
-        links = [x for x in s.graph().port_links if x[0] in ours and x[2] == "speakers"]
-        for n, (node, port, _, other) in enumerate(2 * links):
-            s.run("pw-link", "-d", f"{node}:{port}", f"speakers:{other}")
-            time.sleep(0.7)
-            s.run("pw-link", f"{node}:{port}", f"speakers:{other}")
-            time.sleep(0.7)
+        links = [x for x in s.graph().port_links if x[2] == "speakers"]
+        check(len(links) == 2, f"wrong links: {links}")
+        rounds = 12
+        for n in range(rounds):
+            for command in (["pw-link", "-d"], ["pw-link"]):
+                for node, port, _, other in links if n % 2 else reversed(links):
+                    # We may have linked it again before
+                    s.run(*command, f"{node}:{port}", f"speakers:{other}", check=False)
+                time.sleep(0.2)
+            time.sleep(0.5)
             with s.record("speakers") as r:
-                time.sleep(1.2)
+                time.sleep(1)
             x = r.samples[-audio.RATE // 2:]
-            check(np.abs(x).max(0).min() > 1e-4, f"a channel is silent after linking {port}")
+            check(np.abs(x).max(0).min() > 1e-4, "a channel is silent after linking it")
             if shift := audio.lag(x[:, 0], x[:, 1]):
-                late.append(f"{port}: {shift * 1000 / audio.RATE:.1f} ms")
+                late.append(shift)
         player.terminate()
         s.stop()
-    check(not late, f"a channel is late: {', '.join(late)}")
+    check(not late, f"after {len(late)} of {rounds} changes a channel was late, by {late} samples")
 
 
 @test()

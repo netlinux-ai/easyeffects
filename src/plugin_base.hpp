@@ -32,6 +32,7 @@
 #include <span>
 #include <string>
 #include <vector>
+#include "filter_port.hpp"
 #include "lv2_wrapper.hpp"
 #include "pipeline_type.hpp"
 #include "pw_manager.hpp"
@@ -65,6 +66,8 @@ class PluginBase : public QObject {
 
   struct port {
     struct data* data;
+
+    filter_port::State state;
   };
 
   struct data {

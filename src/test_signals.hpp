@@ -33,6 +33,7 @@
 #include <atomic>
 #include <random>
 #include <vector>
+#include "filter_port.hpp"
 #include "pw_manager.hpp"
 
 enum class TestSignalType { sine_wave, gaussian, pink, silence };
@@ -84,6 +85,8 @@ class TestSignals : public QObject {
 
   struct port {
     struct data* data;
+
+    filter_port::State state;
   };
 
   struct data {

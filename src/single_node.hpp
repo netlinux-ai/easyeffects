@@ -29,6 +29,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include "filter_port.hpp"
 
 class PluginBase;
 
@@ -84,7 +85,7 @@ class SingleNode {
 
  private:
   struct Port {
-    int unused;
+    filter_port::State state;
   };
 
   struct Probe {

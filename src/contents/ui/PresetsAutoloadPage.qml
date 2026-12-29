@@ -102,8 +102,7 @@ ColumnLayout {
                     device.deviceRouteDescription = device.updateRouteDescription();
                 }
                 function onDataChanged() {
-                    device.currentIndex = 0;
-
+                    // Only the state or the route of a device. The user may have chosen another one in the list.
                     device.deviceRouteDescription = device.updateRouteDescription();
                 }
             }
