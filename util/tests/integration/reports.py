@@ -1142,7 +1142,9 @@ def small_blocks(t, name):
 
         def missing(target):
             """How many ms of the sound were lost."""
-            sound = audio.trim(s.capture(audio.padded(audio.rich(2), 0.5, 0.3), target=target))
+            with s.record("speakers") as r:
+                s.play(audio.padded(audio.rich(2), 0.5, 0.3), target=target, wait=True)
+            sound = audio.trim(r.samples)
             gaps = audio.gaps_ms(sound[audio.RATE // 10:-audio.RATE // 5], 1e-9)
             return sum(gaps) + (2000 if len(sound) < 1.6 * audio.RATE else 0)
 
@@ -1157,9 +1159,10 @@ def small_blocks(t, name):
             elif again := missing(SINK):
                 lost.append(f"{quantum}: {ours:.0f} and {again:.0f} ms, without us nothing")
         s.stop()
-    if unknown:
-        t.note(f"this computer is too slow for blocks of {'; '.join(unknown)}")
     check(not lost, f"sound was lost with blocks of {'; '.join(lost)}")
+    if unknown:
+        from session import Skip
+        raise Skip(f"this computer is too slow to know. Blocks of {'; '.join(unknown)}")
 
 
 @test()
