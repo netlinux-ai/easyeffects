@@ -259,6 +259,8 @@ Kirigami.ScrollablePage {
                         actions: [
                             Kirigami.Action {
                                 id: viewLeft
+                                text: i18nc("Show this channel of the equalizer", "Left channel") // qmllint disable
+                                displayHint: Kirigami.DisplayHint.IconOnly
                                 visible: equalizerPage.pluginDB.splitChannels
                                 checkable: true
                                 checked: equalizerPage.pluginDB.viewLeftChannel
@@ -269,6 +271,8 @@ Kirigami.ScrollablePage {
                             },
                             Kirigami.Action {
                                 id: viewRight
+                                text: i18nc("Show this channel of the equalizer", "Right channel") // qmllint disable
+                                displayHint: Kirigami.DisplayHint.IconOnly
                                 visible: equalizerPage.pluginDB.splitChannels
                                 checkable: true
                                 checked: !equalizerPage.pluginDB.viewLeftChannel

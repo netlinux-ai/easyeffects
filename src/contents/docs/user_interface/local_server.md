@@ -59,6 +59,9 @@ You can modify individual plugin parameters on the fly using the `set_property` 
 For equalizer channel properties:
 `set_property:pipeline:equalizer:instance_id:(left|right):property_name:value`
 
+The same for the channels of the Mid-Side Equalizer:
+`set_property:pipeline:midside_equalizer:instance_id:(mid|side):property_name:value`
+
 **Example 1:**
 Set the compressor threshold on the output pipeline to -20dB:
 ```bash
@@ -84,6 +87,9 @@ echo "set_property:output:equalizer:0:left:band0Gain:1.5" | socat - UNIX-CONNECT
 
 For equalizer channel properties:
 `get_property:pipeline:equalizer:instance_id:(left|right):property_name`
+
+The same for the channels of the Mid-Side Equalizer:
+`get_property:pipeline:midside_equalizer:instance_id:(mid|side):property_name`
 
 **Example:**
 Get the current output gain of the equalizer:

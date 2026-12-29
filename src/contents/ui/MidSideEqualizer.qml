@@ -253,6 +253,8 @@ Kirigami.ScrollablePage {
                         actions: [
                             Kirigami.Action {
                                 id: viewMid
+                                text: i18nc("Show this channel of the equalizer", "Mid channel") // qmllint disable
+                                displayHint: Kirigami.DisplayHint.IconOnly
                                 visible: midsideEqualizerPage.pluginDB.splitChannels
                                 checkable: true
                                 checked: midsideEqualizerPage.pluginDB.viewMidChannel
@@ -263,6 +265,8 @@ Kirigami.ScrollablePage {
                             },
                             Kirigami.Action {
                                 id: viewSide
+                                text: i18nc("Show this channel of the equalizer", "Side channel") // qmllint disable
+                                displayHint: Kirigami.DisplayHint.IconOnly
                                 visible: midsideEqualizerPage.pluginDB.splitChannels
                                 checkable: true
                                 checked: !midsideEqualizerPage.pluginDB.viewMidChannel

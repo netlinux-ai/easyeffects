@@ -536,8 +536,7 @@ def equalizer_one_channel(t, name):
         button(split)
         wait_for("separate channels", lambda: s.get_property(f"{effect}#0", "splitChannels") == "true", 5)
         if chosen == sides[1]:
-            ui.click(sides[0].capitalize(), 1.0)
-            ui.click(sides[1].capitalize(), 1.0)
+            ui.click(f"{chosen.capitalize()} channel", 1.0)
             wait_for("the other channel", lambda: s.get_property(f"{effect}#0", view) == "false", 5)
         before = bands(other)
 

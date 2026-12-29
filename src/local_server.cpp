@@ -173,9 +173,9 @@ void LocalServer::onReadyRead() {
 
       std::smatch matches;
 
-      // Equalizer may target left/right channel DB using an extra field.
+      // The equalizers may target the DB of one of their channels using an extra field.
       static const auto re =
-          std::regex("^set_property:(input|output):([^:]+):([0-9]+):(?:(left|right):)?([^:]+):([^\n]+)");
+          std::regex("^set_property:(input|output):([^:]+):([0-9]+):(?:(left|right|mid|side):)?([^:]+):([^\n]+)");
 
       std::regex_search(msg, matches, re);
 
@@ -197,7 +197,7 @@ void LocalServer::onReadyRead() {
 
       std::smatch matches;
 
-      static const auto re = std::regex("^get_property:(input|output):([^:]+):([0-9]+):(?:(left|right):)?([^\n]+)");
+      static const auto re = std::regex("^get_property:(input|output):([^:]+):([0-9]+):(?:(left|right|mid|side):)?([^\n]+)");
 
       std::regex_search(msg, matches, re);
 
@@ -260,6 +260,15 @@ void LocalServer::onDisconnected() {
   }
 }
 
+namespace {
+
+auto has_channels(const std::string& plugin_name) -> bool {
+  return plugin_name == tags::plugin_name::BaseName::equalizer.toStdString() ||
+         plugin_name == tags::plugin_name::BaseName::midsideEqualizer.toStdString();
+}
+
+}  // namespace
+
 void LocalServer::set_property(const std::string& pipeline,
                                const std::string& plugin_name,
                                const std::string& instance_id,
@@ -270,8 +279,8 @@ void LocalServer::set_property(const std::string& pipeline,
   auto key_name = plugin_name + "#" + instance_id;
 
   if (channel.has_value()) {
-    if (plugin_name != tags::plugin_name::BaseName::equalizer.toStdString()) {
-      util::warning(std::format("LocalServer: Channel '{}' is only valid for equalizer", channel.value()));
+    if (!has_channels(plugin_name)) {
+      util::warning(std::format("LocalServer: Channel '{}' is only valid for the equalizers", channel.value()));
       return;
     }
 
@@ -350,7 +359,7 @@ auto LocalServer::get_property(const std::string& pipeline,
   auto key_name = plugin_name + "#" + instance_id;
 
   if (channel.has_value()) {
-    if (plugin_name != tags::plugin_name::BaseName::equalizer.toStdString()) {
+    if (!has_channels(plugin_name)) {
       return "error_channel_only_valid_for_equalizer";
     }
 
