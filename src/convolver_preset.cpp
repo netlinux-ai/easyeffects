@@ -74,8 +74,7 @@ void ConvolverPreset::load(const nlohmann::json& json) {
   // kernel-path deprecation
   const auto* kernel_name_key = "kernel-name";
 
-  std::string new_kernel_name =
-      json.at(section).at(instance_name).value(kernel_name_key, settings->defaultKernelNameValue().toStdString());
+  std::string new_kernel_name = json.at(section).at(instance_name).value(kernel_name_key, "");
 
   // Version 8 had these two quotes as the name of nothing, and may have saved them
 
