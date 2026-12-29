@@ -38,8 +38,9 @@ def controls():
 if sys.argv[1] == "list":
     print("\n".join(n for n, _ in controls()))
 elif sys.argv[2:3] != [""]:
-    # "<name" is what is at the left of the control, for those without a name
-    name, left = sys.argv[2].removeprefix("<"), sys.argv[2].startswith("<")
+    # "<name" and ">name" are what is at the left and right of the control, for those without a name
+    side = {"<": -1, ">": 1}.get(sys.argv[2][0], 0)
+    name = sys.argv[2][abs(side):]
     for _ in range(20):
         found = [b for n, b in controls() if n == name]
         if found:
@@ -48,7 +49,7 @@ elif sys.argv[2:3] != [""]:
     else:
         sys.exit(f"there is no control {sys.argv[2]!r} in {sorted({n for n, _ in controls() if '<' not in n})}")
     b = found[0 if sys.argv[3:] == ["first"] else -1]
-    x = b.x - 60 if left else b.x + b.width // 2
+    x = {-1: b.x - 60, 0: b.x + b.width // 2, 1: b.x + b.width + 60}[side]
     subprocess.run(["xdotool", "mousemove", str(x), str(b.y + b.height // 2), "sleep", "0.2", "click", "1"], check=True)
 if sys.argv[1] == "type":  # replace the text of the control, or without a name, of the one in use
     subprocess.run(["xdotool", "sleep", "0.3", "key", "ctrl+a", "type", "--delay", "40", sys.argv[3]], check=True)

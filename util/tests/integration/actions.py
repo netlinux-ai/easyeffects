@@ -10,7 +10,7 @@ import numpy as np
 import audio
 from reports import gain
 from scenarios import NO_INPUT, OUTPUT, SINK, SOURCE, Interface, begin, last_preset, test
-from session import Skip, check, wait_for
+from session import Failure, Skip, check, wait_for
 
 SOFA = Path("/usr/share/libmysofa/default.sofa")
 
@@ -210,4 +210,189 @@ def manage_presets(t, name):
         ui.click("OK", 2)
         check([p.name for p in folder.glob("*.json")] == ["start.json"],
               f"the wrong presets are left: {[p.name for p in folder.iterdir()]}")
+        s.stop()
+
+
+def write_path(s, path):
+    """Write in the bar at the top of the file dialog, and accept it."""
+    s.run("xdotool", "sleep", "1", "key", "ctrl+l", "sleep", "0.5", "type", "--delay", "30", str(path))
+    s.run("xdotool", "sleep", "0.3", "key", "Return", "sleep", "1")
+
+
+EFFECT_PAGE = {"Window": {"visiblePage": "outputPage"},
+               "StreamOutputs": {**OUTPUT, "visiblePage": "pluginsPage"}}
+
+
+@test(gui=True)
+def equalizer_buttons(t, name):
+    """The equalizer imports and exports Equalizer APO files, and its other buttons do what they say."""
+    with t.session() as s:
+        begin(s, {"p": gain(0.0)}, load="p", **EFFECT_PAGE)
+        ui = Interface(s)
+        number = lambda n: float(s.get_property("equalizer#0", n))
+
+        def bands(side="left"):
+            count = int(number("numBands"))
+            return [(round(number(f"{side}:band{n}Frequency"), 1), round(number(f"{side}:band{n}Gain"), 1))
+                    for n in range(count)]
+
+        def button(text):
+            ui.click("More Actions")
+            ui.click(text, 1.5)
+
+        def expect(what, *wanted):
+            try:
+                wait_for(what, lambda: all(bands(side) == list(wanted) for side in ("left", "right")), 5)
+            except Failure:
+                raise Failure(f"{what}: {bands()} and {bands('right')} instead of {wanted}") from None
+
+        first = s.root / "first.txt"
+        first.write_text("Preamp: -3 dB\nFilter 1: ON PK Fc 2000 Hz Gain 5 dB Q 1.0\n"
+                         "Filter 2: ON PK Fc 300 Hz Gain -4 dB Q 1.0\nFilter 3: ON LSC Fc 90 Hz Gain 2 dB Q 0.7\n")
+        button("Import APO")
+        write_path(s, first)
+        expect("the imported bands", (2000, 5), (300, -4), (90, 2))
+        check(number("inputGain") == -3, "the preamp was not imported")
+
+        button("Sort bands")
+        expect("the bands in order", (90, 2), (300, -4), (2000, 5))
+
+        button("Export APO")
+        write_path(s, s.root)
+        ui.type(">File name", "second.txt")
+        ui.click("Save", 1.5)
+        second = wait_for("the exported file", lambda: (s.root / "second.txt").exists()
+                          and (s.root / "second.txt").read_text(), 5)
+        t.note(second.replace("\n", "; "))
+
+        button("Flat response")
+        expect("the flat response", (90, 0), (300, 0), (2000, 0))
+
+        button("Import APO")
+        write_path(s, s.root / "second.txt")
+        expect("the bands that were exported", (90, 2), (300, -4), (2000, 5))
+        check(number("inputGain") == -3, "the preamp was not exported")
+
+        button("Calculate frequencies")
+        wait_for("new frequencies", lambda: bands()[0][0] != 90, 5)
+        f = [x[0] for x in bands()]
+        check(bands() == bands("right"), f"the channels are different: {bands()} and {bands('right')}")
+        check(abs(f[1] / f[0] - 10) < 0.1 and abs(f[2] / f[1] - 10) < 0.1, f"wrong frequencies: {f}")
+
+        (s.root / "graphic.txt").write_text("GraphicEQ: 100 -2; 1000 3; 8000 -1")
+        button("Import APO (GraphicEQ)")
+        write_path(s, s.root / "graphic.txt")
+        expect("the bands of the graphic equalizer", (100, -2), (1000, 3), (8000, -1))
+        s.check_log()
+        s.stop()
+
+
+@test(gui=True)
+def manage_impulses(t, name):
+    """In the window an impulse is imported, chosen, combined with another one, and renamed."""
+    with t.session() as s:
+        folder = s.root / "data/easyeffects/irs"
+        echo = np.zeros((4800, 2), np.float32)
+        echo[0], echo[480] = 0.5, 0.25
+        begin(s, {"p": [("convolver#0", {})]}, load="p", **EFFECT_PAGE)
+        slower = np.zeros((4410, 2), np.float32)
+        slower[0], slower[441] = 0.5, 0.25  # the same echo, for another rate
+        s.write_impulse("b other", slower, 44100)
+        audio.write(s.root / "a echo.wav", echo)
+        shutil.move(s.root / "a echo.wav", s.root / "a echo.irs")
+        ui = Interface(s)
+        ui.click("Impulses", 1.5)
+        ui.click("Import impulse")
+        write_path(s, s.root / "a echo.irs")
+        wait_for("the imported file", (folder / "a echo.irs").exists, 5)
+        wait_for("it in the list", lambda: "a echo" in ui.names(), 5)
+        ui.click("a echo", 1.5)
+        wait_for("it in use", lambda: s.get_property("convolver#0", "kernelName") == "a echo", 5)
+        s.run("xdotool", "key", "Escape")
+        time.sleep(1)
+
+        def combine(result, second=None):
+            ui.click("Combine", 1.5)
+            if second:
+                ui.click("a echo", 1.0)  # the last one on the screen is the second list
+                ui.click(second, 1.0)
+            ui.type("Output Impulse Name", result)
+            ui.click("Combine", 1.5)
+            path = folder / f"{result}.irs"
+            wait_for(f"the combination {result}", path.exists, 10)
+            time.sleep(0.5)
+            s.run("xdotool", "key", "Escape")
+            time.sleep(1)
+            return audio.read(path)[0]
+
+        for result, second in (("twice", None), ("mixed", "b other")):
+            x = combine(result, second)
+            # The change of rate spreads the peaks a little
+            values = [float(x[max(0, n - 40):n + 40, 0].sum()) for n in (0, 480, 960)]
+            values = [round(v / values[0], 2) for v in values]
+            t.note(f"{result}: {values}")
+            check(np.allclose(values, [1, 1, 0.25], atol=0.1), f"{result}: the echoes are wrong: {values}")
+            check(np.abs(x[:, 0] - x[:, 1]).max() < 1e-5, "the channels are different")
+        s.check_log()
+        s.stop()
+
+
+@test(gui=True)
+def manage_autoload(t, name):
+    """In the window a preset is assigned to a device, it is loaded when the device is used, and removed again."""
+    with t.session() as s:
+        s.add_device("headset")
+        s.add_device("speakers")
+        s.set_default("sink", "speakers")
+        begin(s, {"p": gain(-6.0), "q": gain(-3.0)}, load="p", Window={"visiblePage": "outputPage"},
+              StreamOutputs={"useDefaultOutputDevice": True}, Presets={"visiblePresetSheetPage": "autoloadPage"})
+        folder = s.root / "data/easyeffects/autoload/output"
+        ui = Interface(s)
+        ui.click("Presets", 2)
+        ui.click("Autoload", 1.5)
+        check("speakers" in ui.names(), "the device in use is not selected")
+        ui.click("Create", 1.5)
+        files = wait_for("the file of the profile", lambda: list(folder.glob("*.json")), 5)
+        profile = json.loads(files[0].read_text())
+        t.note(str(profile))
+        check((profile["device"], profile["preset-name"]) == ("speakers", "p"), f"wrong profile: {profile}")
+
+        s.set_default("sink", "headset")
+        time.sleep(1)
+        s.load_preset("q")
+        s.set_default("sink", "speakers")
+        wait_for("the preset of the device", lambda: last_preset(s) == "p")
+
+        ui.click("Remove this autoload preset", 1.5)
+        wait_for("the profile to be deleted", lambda: not list(folder.glob("*.json")), 5)
+        s.set_default("sink", "headset")
+        time.sleep(1)
+        s.load_preset("q")
+        s.set_default("sink", "speakers")
+        time.sleep(2)
+        check(last_preset(s) == "q", "a preset was loaded without a profile")
+        s.check_log()
+        s.stop()
+
+
+@test(gui=True)
+def import_preset(t, name):
+    """In the window a preset from another place is imported. A file that is not a preset is refused."""
+    with t.session() as s:
+        begin(s, {"p": gain(-6.0)}, load="p", Window={"visiblePage": "outputPage"},
+              Presets={"visiblePresetSheetPage": "localPage"})
+        folder = s.root / "data/easyeffects/output"
+        shutil.copy(folder / "p.json", s.root / "from a friend.json")
+        (s.root / "nonsense.json").write_text('{"music": [1, 2')
+        ui = Interface(s)
+        ui.click("Presets", 2)
+        ui.click("Import preset file")
+        write_path(s, s.root / "from a friend.json")
+        wait_for("the imported preset", (folder / "from a friend.json").exists, 5)
+        s.load_preset("from a friend")
+        ui.click("Import preset file")
+        write_path(s, s.root / "nonsense.json")
+        time.sleep(1)
+        s.check_alive()
+        check(not (folder / "nonsense.json").exists(), "a file that is not a preset was imported")
         s.stop()
