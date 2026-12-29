@@ -89,7 +89,11 @@ void CommandLineParser::process_debug_option() {
 }
 
 void CommandLineParser::process_hide_window(bool& show_window) {
-  if (parser->isSet("hide-window") || parser->isSet("bypass") || parser->isSet("microphone-monitoring") ||
+  // None of these commands opens the window. And only the first one closes it when it is already open.
+
+  if (parser->isSet("hide-window") || parser->isSet("load-preset") || parser->isSet("presets") ||
+      parser->isSet("last-loaded-preset") || parser->isSet("last-loaded-presets") || parser->isSet("bypass") ||
+      parser->isSet("bypass-toggle") || parser->isSet("microphone-monitoring") ||
       parser->isSet("microphone-monitoring-toggle") || parser->isSet("audio-sharing") ||
       parser->isSet("audio-sharing-toggle")) {
     show_window = false;
@@ -164,7 +168,6 @@ void CommandLineParser::process_events() {
     if (ok) {
       exit_with(EXIT_SUCCESS);
     } else {
-      Q_EMIT onHideWindow();
       exit_with(EXIT_FAILURE);
     }
   }
@@ -210,8 +213,6 @@ void CommandLineParser::process_events() {
       std::cout << i18n("No input presets.").toStdString() << '\n';
     }
 
-    Q_EMIT onHideWindow();
-
     exit_with(EXIT_SUCCESS);
   }
 
@@ -231,8 +232,6 @@ void CommandLineParser::process_events() {
 
       ok = true;
     }
-
-    Q_EMIT onHideWindow();
 
     if (ok) {
       exit_with(EXIT_SUCCESS);
@@ -277,8 +276,6 @@ void CommandLineParser::process_events() {
      * in the wrong way and does not allow the shortcut key to be customized.
      */
     Q_EMIT onToggleGlobalBypass();
-
-    Q_EMIT onHideWindow();
 
     exit_with(EXIT_SUCCESS);
   }

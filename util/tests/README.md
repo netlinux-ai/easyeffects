@@ -86,6 +86,7 @@ Most tests run in two modes. `nodes` uses one PipeWire node per effect, and
 | `hearing_test` | The right tones in the right ear, and an equalizer that fits the answers |
 | `manage_*`, `rename_impulse`, `import_*` | Presets, impulses, autoload and noise models are managed in the window |
 | `read_only_folder.*`, `deleted_folder.*` | Files that cannot be changed, or folders that disappear, do not end the application |
+| `window_and_commands` | Commands neither close the window that is open nor open the one that is closed |
 | `self_check.*` | The harness notices defects made on purpose |
 
 ### When a test fails

@@ -1103,6 +1103,27 @@ def every_saved_page(t, name):
 
 
 @test(gui=True)
+def window_and_commands(t, name):
+    """Commands neither close the window that is open nor open the one that is closed."""
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", BOOST)]}, load="p")
+        shown = lambda: bool(s.run("xdotool", "search", "--onlyvisible", "--name", "Easy Effects", check=False).stdout)
+        commands = (("-l", "p"), ("-l", "missing"), ("-p",), ("-a", "output"), ("-a", "wrong"), ("-s",), ("-b", "3"),
+                    ("--bypass-toggle",), ("--microphone-monitoring", "3"), ("--audio-sharing", "3"))
+        wrong = []
+        for want in (True, False):
+            for c in commands:
+                s.command(*(() if want else ("--hide-window",)))
+                wait_for("the window", lambda: shown() == want)
+                s.command(*c, check=False)
+                time.sleep(0.7)
+                if shown() != want:
+                    wrong.append(f"{' '.join(c)} {'closed' if want else 'opened'} it")
+        check(not wrong, "; ".join(wrong))
+        s.stop()
+
+
+@test(gui=True)
 def window_load(t, name):
     """The window does not need much of the processor, and nothing at all when it is hidden. Issue 4652."""
     if has_memory_checker(t.binary):
