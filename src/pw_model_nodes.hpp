@@ -61,6 +61,13 @@ class Nodes : public QAbstractListModel {
    */
   static auto should_process_inputs() -> bool;
 
+  /**
+   * Whether an application is in the list of the excluded ones. An entry is the beginning of its name, of its id, or of
+   * the name of its program. When the media name is also in use there may be entries like "name:media name".
+   */
+
+  static auto is_excluded(const NodeInfo& node, const QStringList& blocklist, const bool& uses_media_name) -> bool;
+
   explicit Nodes(QObject* parent = nullptr);
 
   /**
@@ -427,17 +434,6 @@ class Nodes : public QAbstractListModel {
   static auto node_state_to_qstring(const pw_node_state& state) -> QString;
 
   static auto get_app_icon_name(const NodeInfo* node_info) -> QString;
-
-  static auto app_is_blocklisted(const auto& blocklist,
-                                 const auto& name,
-                                 const auto& app_id,
-                                 const auto& process_binary) -> bool;
-
-  static auto app_is_blocklisted_by_media_name(const auto& blocklist,
-                                               const auto& name,
-                                               const auto& media_name,
-                                               const auto& app_id,
-                                               const auto& process_binary) -> bool;
 
   void set_blocklisted(const uint& serial, const bool& state);
 

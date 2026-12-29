@@ -87,6 +87,9 @@ Most tests run in two modes. `nodes` uses one PipeWire node per effect, and
 | `manage_*`, `rename_impulse`, `import_*` | Presets, impulses, autoload and noise models are managed in the window |
 | `read_only_folder.*`, `deleted_folder.*` | Files that cannot be changed, or folders that disappear, do not end the application |
 | `window_and_commands` | Commands neither close the window that is open nor open the one that is closed |
+| `exclude_in_the_window.*` | The user can exclude and include every application, however it was put in the list |
+| `start_at_login` | The preference writes and removes the file that starts us with the session |
+| `autogain_references`, `autogain_reset` | Every way to measure the loudness reaches the target, and the history can be forgotten |
 | `self_check.*` | The harness notices defects made on purpose |
 
 ### When a test fails

@@ -734,7 +734,7 @@ def enabled_streams_stay(t, name):
             time.sleep(1)
             same("after scrolling up")
             for page in ("Players", "Output", "Input", "Recorders"):
-                ui.click(page)
+                ui.click(page, first=True)
                 same(f"in the page {page}")
             s.command("--hide-window")
             time.sleep(1.5)
@@ -1376,7 +1376,7 @@ def native_windows(t, name):
         begin(s, {**{e: [(f"{e}#0", EFFECTS.get(e, {}))] for e in effects}, "none": []},
               NativePluginWindow={"showNativePluginUi": True}, Window={"visiblePage": "outputPage"})
         ui = Interface(s)
-        ui.click("Output")
+        ui.click("Output", first=True)
         if not idle:
             s.play(np.tile(audio.rich(10), (12, 1)))
         for e in effects * 2:

@@ -710,17 +710,18 @@ def hearing_test(t, name):
 @test(gui=True, cases=("players", "recorders", "program", "title"))
 def exclude_in_the_window(t, name):
     """The user excludes an application and includes it again. Also when it is in the list by the name of its program, or
-    when the title counts and the list has something else about the application."""
+    when the titles count and only its name is in the list."""
     case, app = name.split(".")[1], "test_app"
     playing = case != "recorders"
     ours, device = (SINK, "speakers") if playing else (SOURCE, "mic")
     section = "StreamOutputs" if playing else "StreamInputs"
     # How the list is at the start, and whether that excludes the application
-    entry, excluded = {"program": ("pw-play", True), "title": (app, False)}.get(case, ("", False))
+    entry, excluded = {"program": ("pw-play", True), "title": (app, True)}.get(case, ("", False))
     with t.session() as s:
         s.add_device("mic", "Audio/Source/Virtual")
         s.set_default("source", "mic")
-        lists = {"blocklist": entry, "blocklistUsesMediaName": case == "title"}
+        lists = {"blocklist": entry, "blocklistUsesMediaName": case == "title",
+                 "showBlocklistedApps": True}
         begin(s, **{section: {**(OUTPUT if playing else {}), **lists}, "EffectsPipelines": {"enableInputPipeline": True}})
         s.set_default("sink", "speakers")
         sound = s.root / "song.wav"
@@ -731,7 +732,7 @@ def exclude_in_the_window(t, name):
         links = lambda: s.graph().targets_of(app) if playing else s.graph().sources_of(app)
         wait_for("the application", lambda: links() == [device if excluded else ours])
         ui = Interface(s)
-        ui.click("Players" if playing else "Recorders")
+        ui.click("Players" if playing else "Recorders", first=True)
         for n in range(4):
             excluded = not excluded
             ui.click("Exclude")
@@ -754,9 +755,9 @@ def start_at_login(t, name):
         ui.click("Background Service")
         ui.click("Autostart on login")
         wait_for("the file", files)
-        wait_for("its command", lambda: "Exec=easyeffects --hide-window\n" in files()[0].read_text())
+        wait_for("its command", lambda: "Exec=easyeffects --hide-window --service-mode\n" in files()[0].read_text())
         ui.click("Enable service mode")
-        wait_for("the new command", lambda: "Exec=easyeffects --hide-window --service-mode\n" in files()[0].read_text())
+        wait_for("the new command", lambda: "Exec=easyeffects --hide-window\n" in files()[0].read_text())
         if shutil.which("desktop-file-validate"):
             s.run("desktop-file-validate", str(files()[0]))
         ui.click("Autostart on login")
@@ -793,7 +794,7 @@ def autogain_reset(t, name):
     with t.session() as s:
         begin(s, {"p": [("autogain#0", {"target": -20.0, "reference": "Integrated", "maximum-history": 600})]}, load="p")
         ui = Interface(s)
-        ui.click("Output")
+        ui.click("Output", first=True)
         s.play(np.concatenate([audio.stereo(audio.tone(1000, 10, -8)), audio.stereo(audio.tone(1000, 60, -30))]))
         time.sleep(14)
 

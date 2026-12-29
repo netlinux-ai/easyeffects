@@ -276,30 +276,6 @@ auto NodeManager::registerNode(pw_registry* registry, uint32_t id, const char* t
 
   util::spa_dict_get_num(props, tags::pipewire::card_profile_device, nd->nd_info->card_profile_device_id);
 
-  const auto user_blocklist = (media_class == tags::pipewire::media_class::output_stream)
-                                  ? stream_settings().output_blocklist
-                                  : stream_settings().input_blocklist;
-
-  if (!user_blocklist.isEmpty()) {
-    // Blocklist is evaluated against starts_with(), implicitly including also
-    // the exact match. See discussion in #5419.
-    const auto app_is_blocklisted = [&user_blocklist](const auto& value) {
-      return std::ranges::any_of(user_blocklist,
-                                 [&value](const auto& blocklist_item) { return value.startsWith(blocklist_item); });
-    };
-
-    nd->nd_info->is_blocklisted =
-        (!nd->nd_info->application_id.isEmpty() && app_is_blocklisted(nd->nd_info->application_id)) ||
-        (!nd->nd_info->app_process_binary.isEmpty() && app_is_blocklisted(nd->nd_info->app_process_binary)) ||
-        (!nd->nd_info->name.isEmpty() && app_is_blocklisted(nd->nd_info->name));
-
-    if (nd->nd_info->is_blocklisted) {
-      util::debug(std::format(R"(The stream "{}" with process binary "{}" and ID "{}" has been excluded.)",
-                              nd->nd_info->name.toStdString(), nd->nd_info->app_process_binary.toStdString(),
-                              nd->nd_info->application_id.toStdString()));
-    }
-  }
-
   pw_proxy_add_object_listener(proxy, &nd->object_listener, &node_events, nd);  // NOLINT
   pw_proxy_add_listener(proxy, &nd->proxy_listener, &node_proxy_events, nd);
 
@@ -475,45 +451,23 @@ void NodeManager::onNodeInfo(void* object, const pw_node_info* info) {
 
   util::spa_dict_get_num(info->props, tags::pipewire::card_profile_device, nd->nd_info->card_profile_device_id);
 
-  // Now that we know the media name we check the blocklist again
+  // Now we know everything that may be in the list of excluded applications. The media name may change at any time.
 
-  bool blocklisted_media_name = false;
+  const auto was_blocklisted =
+      nm->model_nodes.has_serial(nd->nd_info->serial) && nm->model_nodes.get_node_by_id(nd->nd_info->id).is_blocklisted;
 
-  const auto blocklist_uses_media_name = (nd->nd_info->media_class == tags::pipewire::media_class::output_stream)
-                                             ? DbStreamOutputs::blocklistUsesMediaName()
-                                             : DbStreamInputs::blocklistUsesMediaName();
+  if (const auto is_output = nd->nd_info->media_class == tags::pipewire::media_class::output_stream;
+      is_output || nd->nd_info->media_class == tags::pipewire::media_class::input_stream) {
+    const auto settings = stream_settings();
 
-  if (blocklist_uses_media_name) {
-    const auto user_blocklist = (nd->nd_info->media_class == tags::pipewire::media_class::output_stream)
-                                    ? stream_settings().output_blocklist
-                                    : stream_settings().input_blocklist;
+    nd->nd_info->is_blocklisted = models::Nodes::is_excluded(
+        *nd->nd_info, is_output ? settings.output_blocklist : settings.input_blocklist,
+        is_output ? DbStreamOutputs::blocklistUsesMediaName() : DbStreamInputs::blocklistUsesMediaName());
 
-    const auto app_is_blocklisted = [&user_blocklist](const auto& name, const auto& media_name) {
-      return std::ranges::any_of(user_blocklist, [&name, &media_name](const auto& blocklist_item) {
-        // Get the index position of the first occurrence of ':'.
-        const auto colon = blocklist_item.indexOf(':');
-
-        if (colon == -1) {
-          // The blocklist item does not use the media name.
-          return false;
-        }
-
-        // Check if the name starts with the first part of the blocklist item.
-        if (!name.startsWith(blocklist_item.first(colon))) {
-          return false;
-        }
-
-        // Compare the media name against the second part of the blocklist item.
-        return blocklist_item.sliced(colon + 1) == media_name;
-      });
-    };
-
-    blocklisted_media_name =
-        !user_blocklist.isEmpty() && app_is_blocklisted(nd->nd_info->name, nd->nd_info->media_name);
-
-    if (blocklisted_media_name) {
-      util::debug(std::format(R"(The stream "{}" with media name "{}" has been excluded.)",
-                              nd->nd_info->name.toStdString(), nd->nd_info->media_name.toStdString()));
+    if (nd->nd_info->is_blocklisted && !was_blocklisted) {
+      util::debug(std::format(R"(The stream "{}" with process binary "{}", ID "{}" and media name "{}" has been excluded.)",
+                              nd->nd_info->name.toStdString(), nd->nd_info->app_process_binary.toStdString(),
+                              nd->nd_info->application_id.toStdString(), nd->nd_info->media_name.toStdString()));
     }
   }
 
@@ -558,8 +512,6 @@ void NodeManager::onNodeInfo(void* object, const pw_node_info* info) {
   // update NodeInfo or add it if it is not in the model yet
 
   if (!nm->model_nodes.has_serial(nd->nd_info->serial)) {
-    nd->nd_info->is_blocklisted = nd->nd_info->is_blocklisted || blocklisted_media_name;
-
     auto nd_info_copy = *nd->nd_info;
 
     nm->model_nodes.append(nd_info_copy);
@@ -580,10 +532,6 @@ void NodeManager::onNodeInfo(void* object, const pw_node_info* info) {
 
     nm->release_excluded_stream(*nd);
   } else {
-    const auto was_blocklisted = nm->model_nodes.get_node_by_id(nd->nd_info->id).is_blocklisted;
-
-    nd->nd_info->is_blocklisted = blocklisted_media_name || was_blocklisted;
-
     // This information is updated elsewhere through the device object event
     nd->nd_info->device_route_name = nm->model_nodes.get_node_by_id(nd->nd_info->id).device_route_name;
     nd->nd_info->device_route_description = nm->model_nodes.get_node_by_id(nd->nd_info->id).device_route_description;

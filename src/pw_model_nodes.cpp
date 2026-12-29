@@ -292,11 +292,7 @@ bool Nodes::setData(const QModelIndex& index, const QVariant& value, int role) {
     // included again, like the ones excluded by the name of their program.
 
     const auto change = [&](QStringList blocklist, const bool uses_media_name) {
-      const auto matches = [&](const QStringList& list) {
-        return uses_media_name ? app_is_blocklisted_by_media_name(list, it->name, it->media_name, it->application_id,
-                                                                  it->app_process_binary)
-                               : app_is_blocklisted(list, it->name, it->application_id, it->app_process_binary);
-      };
+      const auto matches = [&](const QStringList& list) { return is_excluded(*it, list, uses_media_name); };
 
       if (!it->is_blocklisted) {
         blocklist.removeIf([&](const QString& item) { return matches({item}); });
@@ -627,37 +623,20 @@ auto Nodes::get_nodes_by_device_id(const uint& id) -> QList<NodeInfo> {
   return nodes;
 }
 
-auto Nodes::app_is_blocklisted(const auto& blocklist, const auto& name, const auto& app_id, const auto& process_binary)
-    -> bool {
-  return std::ranges::any_of(blocklist, [&name, &app_id, &process_binary](const auto& blocklist_item) {
-    return name.startsWith(blocklist_item) || app_id.startsWith(blocklist_item) ||
-           process_binary.startsWith(blocklist_item);
-  });
-}
+auto Nodes::is_excluded(const NodeInfo& node, const QStringList& blocklist, const bool& uses_media_name) -> bool {
+  const auto starts_with = [&](const QString& text) {
+    return !text.isEmpty() &&
+           (node.name.startsWith(text) || node.application_id.startsWith(text) || node.app_process_binary.startsWith(text));
+  };
 
-auto Nodes::app_is_blocklisted_by_media_name(const auto& blocklist,
-                                             const auto& name,
-                                             const auto& media_name,
-                                             const auto& app_id,
-                                             const auto& process_binary) -> bool {
-  return std::ranges::any_of(blocklist, [&name, &media_name, &app_id, &process_binary](const auto& blocklist_item) {
-    // Get the index position of the first occurrence of ':'.
-    const auto colon = blocklist_item.indexOf(':');
-
-    if (colon == -1) {
-      // The blocklist item does not use the media name.
-      return false;
+  return std::ranges::any_of(blocklist, [&](const QString& item) {
+    if (starts_with(item)) {
+      return true;
     }
 
-    /**
-     * Check if the string starts with the first part of the blocklist item.
-     * Then compare the media name against the second part of the blocklist
-     * item.
-     */
-    const auto candidates = {name, app_id, process_binary};
-    return std::ranges::any_of(candidates, [&](const auto& str) {
-      return str.startsWith(blocklist_item.first(colon)) && blocklist_item.sliced(colon + 1) == media_name;
-    });
+    const auto colon = item.indexOf(':');
+
+    return uses_media_name && colon != -1 && starts_with(item.first(colon)) && item.sliced(colon + 1) == node.media_name;
   });
 }
 
@@ -677,12 +656,7 @@ void Nodes::onOutputBlocklistChanged() {
       continue;
     }
 
-    const auto is_blocklisted =
-        !blocklist.isEmpty() &&
-        (DbStreamOutputs::blocklistUsesMediaName()
-             ? app_is_blocklisted_by_media_name(blocklist, node.name, node.media_name, node.application_id,
-                                                node.app_process_binary)
-             : app_is_blocklisted(blocklist, node.name, node.application_id, node.app_process_binary));
+    const auto is_blocklisted = is_excluded(node, blocklist, DbStreamOutputs::blocklistUsesMediaName());
 
     if (is_blocklisted) {
       set_blocklisted(node.serial, true);
@@ -724,12 +698,7 @@ void Nodes::onInputBlocklistChanged() {
       continue;
     }
 
-    const auto is_blocklisted =
-        !blocklist.isEmpty() &&
-        (DbStreamInputs::blocklistUsesMediaName()
-             ? app_is_blocklisted_by_media_name(blocklist, node.name, node.media_name, node.application_id,
-                                                node.app_process_binary)
-             : app_is_blocklisted(blocklist, node.name, node.application_id, node.app_process_binary));
+    const auto is_blocklisted = is_excluded(node, blocklist, DbStreamInputs::blocklistUsesMediaName());
 
     if (is_blocklisted) {
       set_blocklisted(node.serial, true);

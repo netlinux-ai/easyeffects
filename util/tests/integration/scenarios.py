@@ -1301,9 +1301,10 @@ def pages(t, name):
               EffectsPipelines={"enableInputPipeline": True})
         ui = Interface(s)
         for page in ("Output", "Input", "Players", "Recorders"):
-            ui.click(page)
+            ui.click(page, first=True)
             s.check_log()
-        ui.click("Output")
+            check(("Excluded apps" in ui.names()) == (page in ("Players", "Recorders")), f"the page {page} did not open")
+        ui.click("Output", first=True)
         names = ui.names()
         for text in ("Equalizer", "Compressor"):
             check(any(text in n for n in names), f"{text} is not shown in the output page")
@@ -1322,7 +1323,7 @@ def effect_pages(t, name):
     with t.session() as s:
         begin(s, {e: [(f"{e}#0", EFFECTS.get(e, {}))] for e in effects})
         ui = Interface(s)
-        ui.click("Output")
+        ui.click("Output", first=True)
         s.play(np.tile(audio.rich(5), (24, 1)))
         for e in effects:
             s.load_preset(e)
