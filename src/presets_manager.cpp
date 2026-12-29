@@ -372,7 +372,15 @@ bool Manager::remove(const PipelineType& pipeline_type, const QString& name) {
     return false;
   }
 
-  std::filesystem::remove(preset_file);
+  std::error_code error;
+
+  std::filesystem::remove(preset_file, error);
+
+  if (error) {
+    util::warning(std::format("Can't remove the preset {}: {}", preset_file.string(), error.message()));
+
+    return false;
+  }
 
   // Check if the removed name is the last local preset loaded.
   if (pipeline_type == PipelineType::output && DbMain::lastLoadedOutputCommunityPackage().isEmpty() &&
@@ -453,7 +461,15 @@ QString Manager::renameLocalPresetFile(const PipelineType& pipeline_type,
     return "";
   }
 
-  std::filesystem::rename(preset_file, new_file);
+  std::error_code error;
+
+  std::filesystem::rename(preset_file, new_file, error);
+
+  if (error) {
+    util::warning(std::format("Can't rename the preset {}: {}", name_str, error.message()));
+
+    return "";
+  }
 
   util::debug(std::format("Renamed preset: {} to {}", preset_file.string(), new_file.string()));
 
@@ -757,13 +773,31 @@ bool Manager::renameImpulseFile(const QString& name, const QString& newName) {
     return false;
   }
 
-  std::filesystem::path new_file;
+  // The extension is added and not replaced, because the name may have a dot
 
-  new_file = dir_manager.userIrsDir() / std::filesystem::path{newName.toStdString()};
+  const auto new_file = dir_manager.userIrsDir() / (newName.toStdString() + current_path.extension().string());
 
-  new_file.replace_extension(current_path.extension());
+  if (new_file == current_path) {
+    return true;
+  }
 
-  std::filesystem::rename(current_path, new_file);
+  std::error_code error;
+
+  if (std::filesystem::exists(new_file, error)) {
+    util::warning(std::format("There is already an impulse file named {}", new_file.string()));
+
+    return false;
+  }
+
+  if (!error) {
+    std::filesystem::rename(current_path, new_file, error);
+  }
+
+  if (error) {
+    util::warning(std::format("Can't rename the impulse {}: {}", current_path.string(), error.message()));
+
+    return false;
+  }
 
   util::debug(std::format("Renamed impulse: {} to {}", current_path.string(), new_file.string()));
 

@@ -1,6 +1,7 @@
 """What people do with the application every day, and no report was about."""
 
 import json
+import os
 import shutil
 import time
 from pathlib import Path
@@ -342,7 +343,7 @@ def rename_impulse(t, name):
     """An impulse gets exactly the name that was written, never replaces another one, and can be deleted."""
     with t.session() as s:
         folder = s.root / "data/easyeffects/irs"
-        begin(s, {"p": [("convolver#0", {})]}, load="p", **EFFECT_PAGE)
+        begin(s, {"p": [("convolver#0", {"kernel-name": "room"})]}, load="p", **EFFECT_PAGE)
         for n, file in enumerate(("other", "room")):
             s.write_impulse(file, np.full((480, 2), 0.1 * (n + 1)))
         content = {f.stem: f.read_bytes() for f in folder.glob("*.irs")}
@@ -359,16 +360,45 @@ def rename_impulse(t, name):
 
         rename("room 2.5")
         check(files() == ["other.irs", "room 2.5.irs"], f"after the name 'room 2.5' the files are {files()}")
+        check(s.get_property("convolver#0", "kernelName") == "room 2.5", "the effect lost its impulse")
         rename("other")
         check(len(files()) == 2 and (folder / "other.irs").read_bytes() == content["other"],
               f"another impulse was replaced: {files()}")
         s.check_alive()
-        last = files()[-1]
         ui.click("More Actions", 1.0)
         ui.click("Delete this impulse", 1.0)
         ui.click("OK", 1.5)
-        check(files() == [f for f in ("other.irs", "room 2.5.irs", last) if f != last][:1], f"after deleting {last}: {files()}")
+        check(files() == ["other.irs"], f"after deleting the last one the files are {files()}")
         s.check_log()
+        s.stop()
+
+
+@test(gui=True, cases=("rename_impulse", "delete_impulse", "rename_preset", "delete_preset"))
+def read_only_folder(t, name):
+    """Files that cannot be changed, for example because root made them, do not end the application."""
+    action, what = name.split(".")[1].split("_")
+    if os.geteuid() == 0:
+        raise Skip("root can change every file")
+    with t.session() as s:
+        begin(s, {"p": gain(0.0) if what == "preset" else [("convolver#0", {})]}, load="p", **EFFECT_PAGE)
+        s.write_impulse("room", np.full((480, 2), 0.1))
+        folder = s.root / "data/easyeffects" / {"impulse": "irs", "preset": "output"}[what]
+        before = sorted(f.name for f in folder.iterdir())
+        folder.chmod(0o555)
+        try:
+            ui = Interface(s)
+            ui.click("Impulses" if what == "impulse" else "Presets", 2)
+            ui.click("More Actions", 1.0)
+            ui.click(f"{action.capitalize()} this {what}", 1.0)
+            if action == "rename":
+                s.run("xdotool", "key", "ctrl+a", "type", "--delay", "40", "new name")
+                time.sleep(0.5)
+            ui.click("Rename" if action == "rename" else "OK", 2)
+            s.check_alive()
+            check(sorted(f.name for f in folder.iterdir()) == before, "the files have changed")
+            check(bool(s.command("-p").stdout), "it does not answer")
+        finally:
+            folder.chmod(0o755)
         s.stop()
 
 

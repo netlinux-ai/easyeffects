@@ -575,7 +575,7 @@ auto Nodes::get_app_icon_name(const NodeInfo* node_info) -> QString {
     const QString prefix = "alsa_playback.";
 
     if (node_info->name.startsWith(prefix)) {
-      icon_name = node_info->name.sliced(prefix.size() + 1);
+      icon_name = node_info->name.sliced(prefix.size());
     } else {
       icon_name = node_info->name;
     }

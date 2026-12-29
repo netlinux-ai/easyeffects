@@ -93,11 +93,9 @@ int RnnoiseManager::import_model(const QList<QString>& url_list) {
 }
 
 bool RnnoiseManager::remove_model(const QString& filePath) {
-  bool result = false;
+  std::error_code error;  // we may not be allowed to do it
 
-  if (std::filesystem::exists(filePath.toStdString())) {
-    result = std::filesystem::remove(filePath.toStdString());
-  }
+  const auto result = std::filesystem::remove(filePath.toStdString(), error);
 
   if (result) {
     util::debug(std::format("Removed the rnnoise model: {}", filePath.toStdString()));

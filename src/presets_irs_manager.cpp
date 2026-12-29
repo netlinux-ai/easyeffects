@@ -139,11 +139,9 @@ int IrsManager::import_impulses(const QList<QString>& url_list) {
 }
 
 bool IrsManager::remove_impulse_file(const QString& filePath) {
-  bool result = false;
+  std::error_code error;  // we may not be allowed to do it
 
-  if (std::filesystem::exists(filePath.toStdString())) {
-    result = std::filesystem::remove(filePath.toStdString());
-  }
+  const auto result = std::filesystem::remove(filePath.toStdString(), error);
 
   if (result) {
     util::debug(std::format("Removed irs file: {}", filePath.toStdString()));
