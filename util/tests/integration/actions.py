@@ -402,6 +402,35 @@ def read_only_folder(t, name):
         s.stop()
 
 
+@test(cases=("output", "input", "irs", "rnnoise", "autoload", "everything"))
+def deleted_folder(t, name):
+    """The folders of the presets can be deleted or replaced while the application runs, and new files are found."""
+    kind = name.split(".")[1]
+    with t.session() as s:
+        begin(s, {"p": gain(-6.0)}, load="p")
+        data = s.root / "data/easyeffects"
+        folder = data if kind == "everything" else data / kind
+        for n in range(2):
+            shutil.rmtree(folder)
+            time.sleep(2.5)
+            s.check_alive()
+            check(folder.is_dir(), "the folder was not created again")
+        s.write_preset("new", gain(-12.0))
+        wait_for("the new preset in the list", lambda: "new" in s.command("-p").stdout, 5)
+        s.load_preset("new")
+        # Restoring a backup: the folder is replaced by another one
+        backup = s.root / "backup"
+        shutil.copytree(folder, backup)
+        shutil.rmtree(folder)
+        backup.rename(folder)
+        time.sleep(2.5)
+        check(not (folder / "backup").exists(), "the backup went to the wrong place")
+        s.write_preset("newest", gain(-3.0))
+        wait_for("the newest preset in the list", lambda: "newest" in s.command("-p").stdout, 5)
+        s.check_alive()
+        s.stop()
+
+
 @test(gui=True)
 def manage_autoload(t, name):
     """In the window a preset is assigned to a device, it is loaded when the device is used, and removed again."""

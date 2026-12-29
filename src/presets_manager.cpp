@@ -124,14 +124,11 @@ void Manager::refresh_list_models() {
 }
 
 void Manager::prepare_filesystem_watchers() {
-  user_input_watcher.addPath(QString::fromStdString(dir_manager.userInputDir().string()));
-  user_output_watcher.addPath(QString::fromStdString(dir_manager.userOutputDir().string()));
+  DirectoryManager::watch(user_input_watcher, dir_manager.userInputDir(),
+                          [this] { inputListModel->update(dir_manager.getLocalPresetsPaths(PipelineType::input)); });
 
-  connect(&user_input_watcher, &QFileSystemWatcher::directoryChanged,
-          [&] { inputListModel->update(dir_manager.getLocalPresetsPaths(PipelineType::input)); });
-
-  connect(&user_output_watcher, &QFileSystemWatcher::directoryChanged,
-          [&] { outputListModel->update(dir_manager.getLocalPresetsPaths(PipelineType::output)); });
+  DirectoryManager::watch(user_output_watcher, dir_manager.userOutputDir(),
+                          [this] { outputListModel->update(dir_manager.getLocalPresetsPaths(PipelineType::output)); });
 }
 
 void Manager::prepare_last_used_preset_key(const PipelineType& pipeline_type) {

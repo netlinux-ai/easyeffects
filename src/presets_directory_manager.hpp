@@ -19,11 +19,13 @@
 
 #pragma once
 
+#include <qfilesystemwatcher.h>
 #include <qlist.h>
 #include <qtypes.h>
 #include <QStandardPaths>
 #include <QString>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 #include "pipeline_type.hpp"
@@ -61,6 +63,15 @@ class DirectoryManager {
                               const uint& top_scan_level,
                               const QString& origin,
                               const std::string& file_extension = json_ext) const -> QList<std::filesystem::path>;
+
+  /**
+   * Call update when the files of a folder change. When somebody deletes the
+   * folder, it is created again after a moment, and still watched.
+   */
+  static void watch(QFileSystemWatcher& watcher, const std::filesystem::path& dir, const std::function<void()>& update);
+
+  // Like the constructor of the iterator, but it is empty when the folder is not there or cannot be read
+  static auto open(const std::filesystem::path& dir) -> std::filesystem::directory_iterator;
 
   static constexpr auto json_ext = ".json";
   static constexpr auto* irs_ext = ".irs";

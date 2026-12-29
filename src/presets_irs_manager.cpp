@@ -39,9 +39,7 @@ IrsManager::IrsManager(DirectoryManager& directory_manager)
     : dir_manager(directory_manager), model(new ListModel(this, ListModel::ModelType::IRS)) {
   model->update(dir_manager.getLocalIrsPaths());
 
-  watcher.addPath(QString::fromStdString(dir_manager.userIrsDir().string()));
-
-  connect(&watcher, &QFileSystemWatcher::directoryChanged, [&] { model->update(dir_manager.getLocalIrsPaths()); });
+  DirectoryManager::watch(watcher, dir_manager.userIrsDir(), [this] { model->update(dir_manager.getLocalIrsPaths()); });
 }
 
 auto IrsManager::get_model() -> ListModel* {

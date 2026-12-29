@@ -82,15 +82,13 @@ void print_thread_id() {
 }
 
 void create_user_directory(const std::filesystem::path& path) {
-  if (std::filesystem::is_directory(path)) {
-    return;
-  }
+  std::error_code error;
 
-  if (std::filesystem::create_directories(path)) {
-    return;
-  }
+  std::filesystem::create_directories(path, error);
 
-  util::warning(std::format("Failed to create directory: {}", path.string()));
+  if (error) {
+    util::warning(std::format("Failed to create directory {}: {}", path.string(), error.message()));
+  }
 }
 
 auto copy_all_files(const std::filesystem::path& source_dir, const std::filesystem::path& target_dir) -> int {
@@ -200,7 +198,9 @@ auto search_filename(const std::filesystem::path& path,
     return false;
   }
 
-  auto it = std::filesystem::directory_iterator{path};
+  std::error_code error;
+
+  auto it = std::filesystem::directory_iterator{path, error};
 
   try {
     while (it != std::filesystem::directory_iterator{}) {

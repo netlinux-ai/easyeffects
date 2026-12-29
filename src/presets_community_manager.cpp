@@ -84,7 +84,7 @@ auto CommunityManager::scan_community_package_recursive(std::filesystem::directo
         cp_paths.append(it->path());
       } else if (scan_level > 0U && std::filesystem::is_directory(it->status())) {
         if (auto path = it->path(); !path.empty()) {
-          auto subdir_it = std::filesystem::directory_iterator{path};
+          auto subdir_it = DirectoryManager::open(path);
 
           const auto sub_cp_vect = scan_community_package_recursive(
               subdir_it, scan_level, origin + "/" + QString::fromStdString(path.filename().string()));
@@ -305,7 +305,15 @@ bool CommunityManager::import_from_community_package(const PipelineType& pipelin
     return false;
   }
 
-  std::filesystem::copy_file(p, out_path);
+  std::error_code error;
+
+  std::filesystem::copy_file(p, out_path, error);
+
+  if (error) {
+    util::warning(std::format("Can't import the community preset {}: {}", p.string(), error.message()));
+
+    return false;
+  }
 
   util::debug(std::format("Successfully imported the community preset to: {}", out_path.string()));
 
@@ -328,7 +336,7 @@ auto CommunityManager::getAllCommunityPresetsPaths(PipelineType type) -> QList<s
 
     // Scan community package directories for 2 levels
     // (the folder itself and only its subfolders).
-    auto it = std::filesystem::directory_iterator{cp_fs_path};
+    auto it = DirectoryManager::open(cp_fs_path);
 
     try {
       while (it != std::filesystem::directory_iterator{}) {
@@ -336,7 +344,7 @@ auto CommunityManager::getAllCommunityPresetsPaths(PipelineType type) -> QList<s
           const auto package_path_name = package_path.string();
           util::debug(std::format("Scan directory for community presets: {}", package_path_name));
 
-          auto package_it = std::filesystem::directory_iterator{package_path};
+          auto package_it = DirectoryManager::open(package_path);
           const auto sub_cp_vect =
               dir_manager.scanDirectoryRecursive(package_it, scan_level, QString::fromStdString(package_path_name));
 

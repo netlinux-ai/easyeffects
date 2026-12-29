@@ -156,15 +156,13 @@ void Autostart::fallback_enable_autostart(const bool& state) {
   std::filesystem::path autostart_dir{QStandardPaths::writableLocation(QStandardPaths::ConfigLocation).toStdString() +
                                       "/autostart"};
 
-  if (!std::filesystem::is_directory(autostart_dir)) {
-    std::filesystem::create_directories(autostart_dir);
-  }
+  util::create_user_directory(autostart_dir);
 
   std::filesystem::path autostart_file = autostart_dir / std::format("{}.desktop", APPLICATION_ID);
 
   if (state) {
     const auto service_option = DbMain::enableServiceMode() ? " --service-mode" : "";
-    
+
     std::ofstream ofs{autostart_file};
 
     ofs << "[Desktop Entry]\n";
@@ -182,9 +180,7 @@ void Autostart::fallback_enable_autostart(const bool& state) {
     util::debug("autostart desktop file created");
 
   } else {
-    if (std::filesystem::exists(autostart_file)) {
-      std::filesystem::remove(autostart_file);
-
+    if (std::error_code error; std::filesystem::remove(autostart_file, error)) {
       util::debug("autostart desktop file removed");
     }
   }

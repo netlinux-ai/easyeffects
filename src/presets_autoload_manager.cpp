@@ -56,14 +56,11 @@ auto AutoloadManager::get_output_model() -> ListModel* {
 }
 
 void AutoloadManager::prepareFilesystemWatchers() {
-  input_watcher.addPath(QString::fromStdString(dir_manager.autoloadInputDir().string()));
-  output_watcher.addPath(QString::fromStdString(dir_manager.autoloadOutputDir().string()));
+  DirectoryManager::watch(input_watcher, dir_manager.autoloadInputDir(),
+                          [this] { input_model->update(dir_manager.getAutoloadProfilesPaths(PipelineType::input)); });
 
-  connect(&input_watcher, &QFileSystemWatcher::directoryChanged,
-          [&] { input_model->update(dir_manager.getAutoloadProfilesPaths(PipelineType::input)); });
-
-  connect(&output_watcher, &QFileSystemWatcher::directoryChanged,
-          [&] { output_model->update(dir_manager.getAutoloadProfilesPaths(PipelineType::output)); });
+  DirectoryManager::watch(output_watcher, dir_manager.autoloadOutputDir(),
+                          [this] { output_model->update(dir_manager.getAutoloadProfilesPaths(PipelineType::output)); });
 }
 
 void AutoloadManager::refreshListModels() {
@@ -235,7 +232,7 @@ auto AutoloadManager::getProfiles(const PipelineType& pipeline_type) -> std::vec
       break;
   }
 
-  auto it = std::filesystem::directory_iterator{autoload_dir};
+  auto it = DirectoryManager::open(autoload_dir);
 
   while (it != std::filesystem::directory_iterator{}) {
     if (std::filesystem::is_regular_file(it->status()) &&

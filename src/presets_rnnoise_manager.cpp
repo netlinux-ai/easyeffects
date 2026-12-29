@@ -37,9 +37,8 @@ RnnoiseManager::RnnoiseManager(DirectoryManager& directory_manager)
     : dir_manager(directory_manager), model(new ListModel(this, ListModel::ModelType::RNNOISE)) {
   model->update(dir_manager.getLocalRnnoisePaths());
 
-  watcher.addPath(QString::fromStdString(dir_manager.userRnnoiseDir().string()));
-
-  connect(&watcher, &QFileSystemWatcher::directoryChanged, [&] { model->update(dir_manager.getLocalRnnoisePaths()); });
+  DirectoryManager::watch(watcher, dir_manager.userRnnoiseDir(),
+                          [this] { model->update(dir_manager.getLocalRnnoisePaths()); });
 }
 
 auto RnnoiseManager::get_model() -> ListModel* {

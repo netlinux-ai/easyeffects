@@ -22,10 +22,13 @@
 #include <qstandardpaths.h>
 #include <qtypes.h>
 #include <QFile>
+#include <QTimer>
 #include <exception>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <string>
+#include <system_error>
 #include <vector>
 #include "config.h"
 #include "pipeline_type.hpp"
@@ -164,10 +167,48 @@ void DirectoryManager::xdg_migration() {
   migrate(old_autoload_output_dir, autoload_output_dir);
 }
 
+auto DirectoryManager::open(const std::filesystem::path& dir) -> std::filesystem::directory_iterator {
+  std::error_code error;
+
+  auto it = std::filesystem::directory_iterator{dir, error};
+
+  if (error) {
+    util::warning(std::format("Cannot read the folder {}: {}", dir.string(), error.message()));
+  }
+
+  return it;
+}
+
+void DirectoryManager::watch(QFileSystemWatcher& watcher,
+                             const std::filesystem::path& dir,
+                             const std::function<void()>& update) {
+  const auto path = QString::fromStdString(dir.string());
+
+  watcher.addPath(path);
+
+  QObject::connect(&watcher, &QFileSystemWatcher::directoryChanged, &watcher, [&watcher, dir, path, update] {
+    update();
+
+    if (watcher.directories().contains(path)) {
+      return;
+    }
+
+    // Whoever deleted the folder may be about to put another one in its place
+
+    QTimer::singleShot(1000, &watcher, [&watcher, dir, path, update] {
+      util::create_user_directory(dir);
+
+      if (!watcher.directories().contains(path) && watcher.addPath(path)) {
+        update();
+      }
+    });
+  });
+}
+
 auto DirectoryManager::getLocalPresetsPaths(PipelineType type) const -> QList<std::filesystem::path> {
   const auto& conf_dir = (type == PipelineType::output) ? user_output_dir : user_input_dir;
 
-  auto it = std::filesystem::directory_iterator{conf_dir};
+  auto it = open(conf_dir);
 
   return searchPresetsPath(it, {json_ext});
 }
@@ -175,19 +216,19 @@ auto DirectoryManager::getLocalPresetsPaths(PipelineType type) const -> QList<st
 auto DirectoryManager::getAutoloadProfilesPaths(PipelineType type) const -> QList<std::filesystem::path> {
   const auto& conf_dir = (type == PipelineType::output) ? autoload_output_dir : autoload_input_dir;
 
-  auto it = std::filesystem::directory_iterator{conf_dir};
+  auto it = open(conf_dir);
 
   return searchPresetsPath(it, {json_ext});
 }
 
 auto DirectoryManager::getLocalIrsPaths() const -> QList<std::filesystem::path> {
-  auto it = std::filesystem::directory_iterator{user_irs_dir};
+  auto it = open(user_irs_dir);
 
   return searchPresetsPath(it, {irs_ext, sofa_ext});
 }
 
 auto DirectoryManager::getLocalRnnoisePaths() const -> QList<std::filesystem::path> {
-  auto it = std::filesystem::directory_iterator{user_rnnoise_dir};
+  auto it = open(user_rnnoise_dir);
 
   return searchPresetsPath(it, {rnnoise_ext});
 }
@@ -227,7 +268,7 @@ auto DirectoryManager::scanDirectoryRecursive(std::filesystem::directory_iterato
         cp_paths.append(it->path());
       } else if (scan_level > 0U && std::filesystem::is_directory(it->status())) {
         if (auto path = it->path(); !path.empty()) {
-          auto subdir_it = std::filesystem::directory_iterator{path};
+          auto subdir_it = open(path);
 
           const auto sub_cp_vect = scanDirectoryRecursive(
               subdir_it, scan_level, origin + "/" + QString::fromStdString(path.filename().string()), file_extension);
