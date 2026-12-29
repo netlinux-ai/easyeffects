@@ -630,9 +630,9 @@ def equalizer_one_channel(t, name):
         button(split)
         wait_for("separate channels", lambda: s.get_property(f"{effect}#0", "splitChannels") == "true", 5)
         if chosen == sides[1]:
-            # The button is further down in the page. Between the controls the wheel does not change their values
-            s.run("xdotool", "mousemove", "534", "430", "click", "--repeat", "20", "--delay", "30", "5")
-            time.sleep(1)
+            # The button is further down in the page, so the window has to be higher
+            s.run("xdotool", "search", "--name", "Easy Effects", "windowmove", "0", "0", "windowsize", "1100", "800")
+            time.sleep(1.5)
             ui.click(f"{chosen.capitalize()} channel", 1.0)
             wait_for("the other channel", lambda: s.get_property(f"{effect}#0", view) == "false", 5)
         before = bands(other)
