@@ -131,6 +131,8 @@ class Session:
         return self
 
     def __exit__(self, kind, value, traceback):
+        # An application that hangs survives the program that gives it its private memory
+        inside = [self.app_pid()] if self.app is not None and self.app.poll() is None else []
         try:
             for p in reversed(self.processes):
                 if p.poll() is None:
@@ -141,6 +143,10 @@ class Session:
                 except subprocess.TimeoutExpired:
                     p.kill()
                     p.wait()
+            for pid in inside:
+                command = Path(f"/proc/{pid}/cmdline")
+                if command.exists() and self.binary.encode() in command.read_bytes():
+                    os.kill(pid, signal.SIGKILL)
         finally:
             shutil.rmtree(self.root, ignore_errors=True)
 

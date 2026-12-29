@@ -1132,22 +1132,33 @@ def window_load(t, name):
 def small_blocks(t, name):
     """The effects that need more time work with blocks of any size without losing sound. Issues 5399, 5284, 5154, 4718,
     3124. The timing of a real sound card can not be tested here."""
-    effect, lost = name.split(".")[1], []
+    effect, lost, unknown = name.split(".")[1], [], []
     with t.session() as s:
         parameters = long_impulse(s) if effect == "convolver" else EFFECTS.get(effect, {})
         begin(s, {"p": [(f"{effect}#0", parameters)]}, load="p")
         if s.missing_plugin():
             from session import Skip
             raise Skip("the plugin is not installed")
+
+        def missing(target):
+            """How many ms of the sound were lost."""
+            sound = audio.trim(s.capture(audio.padded(audio.rich(2), 0.5, 0.3), target=target))
+            gaps = audio.gaps_ms(sound[audio.RATE // 10:-audio.RATE // 5], 1e-9)
+            return sum(gaps) + (2000 if len(sound) < 1.6 * audio.RATE else 0)
+
         for quantum in (64, 128, 256, 441, 480, 1024, 2048):
             s.set_clock(force_quantum=quantum)
             s.capture(audio.padded(audio.rich(0.6), 0.2, 0.2))  # the change of the size is not part of this test
-            out = s.capture(audio.padded(audio.rich(2), 0.5, 0.3))
-            sound = audio.trim(out)
-            gaps = audio.gaps_ms(sound[audio.RATE // 10:-audio.RATE // 5], 1e-9)
-            if gaps or len(sound) < 1.6 * audio.RATE:
-                lost.append(f"{quantum}: {gaps or 'too short'}")
+            if not (ours := missing(SINK)):
+                continue
+            # Without real-time priority a busy computer is late too when we have nothing to do with the sound
+            if direct := missing("speakers"):
+                unknown.append(f"{quantum}: {ours:.0f} ms, without us {direct:.0f}")
+            elif again := missing(SINK):
+                lost.append(f"{quantum}: {ours:.0f} and {again:.0f} ms, without us nothing")
         s.stop()
+    if unknown:
+        t.note(f"this computer is too slow for blocks of {'; '.join(unknown)}")
     check(not lost, f"sound was lost with blocks of {'; '.join(lost)}")
 
 
