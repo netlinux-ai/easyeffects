@@ -137,8 +137,10 @@ def excluded_after_use(t, name):
                             str(sound if playing else s.root / "recording.wav")], app)
 
         links = lambda: s.graph().targets_of(app) if playing else s.graph().sources_of(app)
-        start(True)
+        # It has to know the application before we take it, so the application is there first
         p = open_app()
+        wait_for("the application to be connected", lambda: links() == [device])
+        start(True)
         wait_for("the application to use the effects", lambda: links() == [ours])
         time.sleep(1.5)  # WirePlumber takes note
         p.terminate()
