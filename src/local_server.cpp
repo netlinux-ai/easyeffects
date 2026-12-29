@@ -197,7 +197,8 @@ void LocalServer::onReadyRead() {
 
       std::smatch matches;
 
-      static const auto re = std::regex("^get_property:(input|output):([^:]+):([0-9]+):(?:(left|right|mid|side):)?([^\n]+)");
+      static const auto re =
+          std::regex("^get_property:(input|output):([^:]+):([0-9]+):(?:(left|right|mid|side):)?([^\n]+)");
 
       std::regex_search(msg, matches, re);
 
