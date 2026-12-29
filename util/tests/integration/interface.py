@@ -52,4 +52,4 @@ elif sys.argv[2:3] != [""]:
     x = {-1: b.x - 60, 0: b.x + b.width // 2, 1: b.x + b.width + 60}[side]
     subprocess.run(["xdotool", "mousemove", str(x), str(b.y + b.height // 2), "sleep", "0.2", "click", "1"], check=True)
 if sys.argv[1] == "type":  # replace the text of the control, or without a name, of the one in use
-    subprocess.run(["xdotool", "sleep", "0.3", "key", "ctrl+a", "type", "--delay", "40", sys.argv[3]], check=True)
+    subprocess.run(["xdotool", "sleep", "0.3", "key", "ctrl+a", "type", "--delay", "40", "--", sys.argv[3]], check=True)

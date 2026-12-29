@@ -9,7 +9,7 @@ import numpy as np
 
 import audio
 from reports import gain
-from scenarios import NO_INPUT, OUTPUT, SINK, SOURCE, Interface, begin, last_preset, test
+from scenarios import EFFECTS, NO_INPUT, OUTPUT, SINK, SOURCE, Interface, begin, last_preset, test
 from session import Failure, Skip, SoundCard, check, wait_for
 
 SOFA = Path("/usr/share/libmysofa/default.sofa")
@@ -505,7 +505,7 @@ def equalizer_one_channel(t, name):
         False: ("equalizer", ("left", "right"), "viewLeftChannel", "Split channels")}[chosen in ("mid", "side")]
     other = sides[1 - sides.index(chosen)]
     with t.session() as s:
-        begin(s, {"p": [(f"{effect}#0", {})]}, load="p", **EFFECT_PAGE)
+        begin(s, {"p": [(f"{effect}#0", EFFECTS[effect])]}, load="p", **EFFECT_PAGE)
         ui = Interface(s)
         number = lambda n: float(s.get_property(f"{effect}#0", n))
 
@@ -592,7 +592,8 @@ def hearing_test(t, name):
                 x = audio.trim(r.samples, 1e-4)
                 x = x[len(x) // 4:len(x) * 3 // 4]
                 heard = [audio.level_at(x[:, c], f) if len(x) > 4800 else -240 for c in (0, 1)]
-                if abs(heard[ear] - level) > 1 or heard[1 - ear] > -100:
+                # The generator makes its tones at half of the full scale. Only the differences between answers matter
+                if abs(heard[ear] - (level - 6)) > 1 or heard[1 - ear] > -100:
                     wrong.append(f"{f} Hz at {level} dB for ear {ear}: {heard[0]:.0f} and {heard[1]:.0f} dB")
                 ui.click("Record threshold", 0.7)
         check(not wrong, "; ".join(wrong))
