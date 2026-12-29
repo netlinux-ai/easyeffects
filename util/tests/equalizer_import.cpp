@@ -8,6 +8,8 @@
 #include <iostream>
 #include <random>
 #include <string>
+#include <tuple>
+#include <utility>
 #include "easyeffects_db_equalizer.h"
 #include "easyeffects_db_equalizer_channel.h"
 #include "equalizer_apo.hpp"
@@ -72,6 +74,51 @@ int main(int argc, char* argv[]) {
     check(graphic("GraphicEQ: 20 -1.5; 1000 2; 20000 -3" + end), "a good GraphicEQ file was refused");
     check(settings.numBands() == 3 && near(left.band1Gain(), 2) && near(left.band2Gain(), -3), "wrong GraphicEQ bands");
     check(near(settings.inputGain(), 0), "the preamp of the previous file is still there");
+  }
+
+  // Every type of filter. After exporting it, the same equalizer comes back.
+
+  for (const auto& [type, label] : std::initializer_list<std::pair<std::string, QString>>{
+           {"PK", "Bell"},         {"Modal", "Bell"},       {"PEQ", "Bell"},        {"LP", "Lo-pass"},
+           {"LPQ", "Lo-pass"},     {"HP", "Hi-pass"},       {"HPQ", "Hi-pass"},     {"BP", "Bandpass"},
+           {"LS", "Lo-shelf"},     {"LSC", "Lo-shelf"},     {"LS 6dB", "Lo-shelf"}, {"LS  12dB", "Lo-shelf"},
+           {"HS", "Hi-shelf"},     {"HSC", "Hi-shelf"},     {"HS 6dB", "Hi-shelf"}, {"HS 12dB", "Hi-shelf"},
+           {"NO", "Notch"},        {"AP", "Allpass"},       {"XY", "Off"}}) {
+    const auto state = [&] {
+      return std::tuple{left.bandTypeLabels()[left.band0Type()], left.band0Frequency(), left.band0Gain(),
+                        left.band0Q()};
+    };
+
+    check(apo("Preamp: -3 dB\nFilter 1: ON " + type + " Fc 500 Hz Gain 4 dB Q 2\n") && settings.numBands() == 1,
+          "a filter was refused: " + type);
+
+    const auto imported = state();
+
+    check(std::get<0>(imported) == label, type + " became " + std::get<0>(imported).toStdString());
+
+    if (label == "Off") {
+      continue;
+    }
+
+    const auto copy = folder.filePath("copy.txt").toStdString();
+
+    check(apo::export_apo_preset(&settings, &left, &right, copy), "it was not exported: " + type);
+
+    apo("Filter 1: ON PK Fc 50 Hz Gain 1 dB Q 1\nFilter 2: ON PK Fc 60 Hz Gain 1 dB Q 1\n");
+
+    check(apo::import_apo_preset(&settings, &left, &right, copy) && settings.numBands() == 1 &&
+              near(settings.inputGain(), -3),
+          "the exported file is not good: " + type);
+
+    const auto again = state();
+
+    check(std::get<0>(again) == label && std::abs(std::get<1>(again) - std::get<1>(imported)) < 0.1 &&
+              std::abs(std::get<2>(again) - std::get<2>(imported)) < 0.01 &&
+              std::abs(std::get<3>(again) - std::get<3>(imported)) < 0.01,
+          type + " is different after exporting it: " + std::to_string(std::get<1>(imported)) + " Hz, " +
+              std::to_string(std::get<2>(imported)) + " dB, Q " + std::to_string(std::get<3>(imported)) +
+              " became " + std::to_string(std::get<1>(again)) + " Hz, " + std::to_string(std::get<2>(again)) +
+              " dB, Q " + std::to_string(std::get<3>(again)));
   }
 
   // More bands than we have, and values that are out of range

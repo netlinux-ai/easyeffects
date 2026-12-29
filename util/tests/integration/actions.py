@@ -705,3 +705,108 @@ def hearing_test(t, name):
         check(audio.rms_db(audio.middle(out)) > -60, "nothing is heard after the test")
         s.check_log()
         s.stop()
+
+
+@test(gui=True, cases=("players", "recorders", "program", "title"))
+def exclude_in_the_window(t, name):
+    """The user excludes an application and includes it again. Also when it is in the list by the name of its program, or
+    when the title counts and the list has something else about the application."""
+    case, app = name.split(".")[1], "test_app"
+    playing = case != "recorders"
+    ours, device = (SINK, "speakers") if playing else (SOURCE, "mic")
+    section = "StreamOutputs" if playing else "StreamInputs"
+    # How the list is at the start, and whether that excludes the application
+    entry, excluded = {"program": ("pw-play", True), "title": (app, False)}.get(case, ("", False))
+    with t.session() as s:
+        s.add_device("mic", "Audio/Source/Virtual")
+        s.set_default("source", "mic")
+        lists = {"blocklist": entry, "blocklistUsesMediaName": case == "title"}
+        begin(s, **{section: {**(OUTPUT if playing else {}), **lists}, "EffectsPipelines": {"enableInputPipeline": True}})
+        s.set_default("sink", "speakers")
+        sound = s.root / "song.wav"
+        audio.write(sound, np.zeros((audio.RATE * 120, 2)))
+        s.spawn(["pw-play" if playing else "pw-record", "-P",
+                 '{ node.name=%s media.name="a song" application.process.binary=pw-play }' % app,
+                 str(sound if playing else s.root / "recording.wav")], app)
+        links = lambda: s.graph().targets_of(app) if playing else s.graph().sources_of(app)
+        wait_for("the application", lambda: links() == [device if excluded else ours])
+        ui = Interface(s)
+        ui.click("Players" if playing else "Recorders")
+        for n in range(4):
+            excluded = not excluded
+            ui.click("Exclude")
+            wait_for(f"click {n + 1} to {'exclude' if excluded else 'include'} the application",
+                     lambda: links() == [device if excluded else ours])
+            time.sleep(1)
+            check(links() == [device if excluded else ours], f"it was moved to {links()}")
+        s.stop()
+
+
+@test(gui=True)
+def start_at_login(t, name):
+    """The preference writes the file that starts us with the session, and removes it."""
+    with t.session() as s:
+        begin(s)
+        files = lambda: list((s.root / "config/autostart").glob("*.desktop"))
+        ui = Interface(s)
+        ui.click("More Actions")
+        ui.click("Preferences", 2.5)
+        ui.click("Background Service")
+        ui.click("Autostart on login")
+        wait_for("the file", files)
+        wait_for("its command", lambda: "Exec=easyeffects --hide-window\n" in files()[0].read_text())
+        ui.click("Enable service mode")
+        wait_for("the new command", lambda: "Exec=easyeffects --hide-window --service-mode\n" in files()[0].read_text())
+        if shutil.which("desktop-file-validate"):
+            s.run("desktop-file-validate", str(files()[0]))
+        ui.click("Autostart on login")
+        wait_for("the file to be removed", lambda: not files())
+        s.stop()
+
+
+AUTOGAIN_REFERENCES = ('Momentary', 'Shortterm', 'Integrated', 'Geometric Mean (MSI)', 'Geometric Mean (MS)', 'Geometric Mean (MI)', 'Geometric Mean (SI)')
+
+
+@test()
+def autogain_references(t, name):
+    """Every way to measure the loudness brings a quiet and a loud sound to the same target."""
+    with t.session() as s:
+        begin(s, {"none": [], **{str(n): [("autogain#0", {"target": -20.0, "reference": r, "maximum-history": 6})]
+                                 for n, r in enumerate(AUTOGAIN_REFERENCES)}})
+        wrong = []
+        for n, reference in enumerate(AUTOGAIN_REFERENCES):
+            for level in (-32, -12):
+                s.load_preset("none")
+                s.load_preset(str(n))
+                out = s.capture(audio.stereo(audio.tone(1000, 5, level)))
+                # A tone of 1 kHz in both channels has the loudness of its peaks, 3 dB above this
+                heard = audio.rms_db(audio.middle(out)[-audio.RATE:]) + 3
+                if abs(heard + 20) > 1:
+                    wrong.append(f"{reference}, {level} dB: {heard:.1f} dB")
+        check(not wrong, "; ".join(wrong))
+        s.stop()
+
+
+@test(gui=True)
+def autogain_reset(t, name):
+    """The button forgets the loudness of what played before, and the sound goes on."""
+    with t.session() as s:
+        begin(s, {"p": [("autogain#0", {"target": -20.0, "reference": "Integrated", "maximum-history": 600})]}, load="p")
+        ui = Interface(s)
+        ui.click("Output")
+        s.play(np.concatenate([audio.stereo(audio.tone(1000, 10, -8)), audio.stereo(audio.tone(1000, 60, -30))]))
+        time.sleep(14)
+
+        def heard():
+            with s.record("speakers") as r:
+                time.sleep(1.5)
+            return audio.rms_db(r.samples[-audio.RATE:]) + 3
+
+        before = heard()
+        ui.click("Reset history")
+        time.sleep(5)
+        after = heard()
+        t.note(f"{before:.1f} dB before, {after:.1f} dB after")
+        check(before < -30, f"the loud part was already forgotten: {before:.1f} dB")
+        check(abs(after + 20) < 1, f"the target of -20 dB is not reached: {after:.1f} dB")
+        s.stop()

@@ -288,63 +288,29 @@ bool Nodes::setData(const QModelIndex& index, const QVariant& value, int role) {
   if (static_cast<Roles>(role) == Roles::IsBlocklisted && value.canConvert<bool>()) {
     it->is_blocklisted = value.toBool();
 
-    if (it->is_blocklisted) {
-      if (it->media_class == tags::pipewire::media_class::output_stream) {
-        auto blocklist = DbStreamOutputs::blocklist();
+    // The entries are compared as the exclusion does it. Otherwise there are applications that can not be excluded or
+    // included again, like the ones excluded by the name of their program.
 
-        if (blocklist.indexOf(it->name) == -1) {
-          if (DbStreamOutputs::blocklistUsesMediaName()) {
-            blocklist.append(it->name + ":" + it->media_name);
-          } else {
-            blocklist.append(it->name);
-          }
+    const auto change = [&](QStringList blocklist, const bool uses_media_name) {
+      const auto matches = [&](const QStringList& list) {
+        return uses_media_name ? app_is_blocklisted_by_media_name(list, it->name, it->media_name, it->application_id,
+                                                                  it->app_process_binary)
+                               : app_is_blocklisted(list, it->name, it->application_id, it->app_process_binary);
+      };
 
-          DbStreamOutputs::setBlocklist(blocklist);
-        }
-
-      } else if (it->media_class == tags::pipewire::media_class::input_stream) {
-        auto blocklist = DbStreamInputs::blocklist();
-
-        if (blocklist.indexOf(it->name) == -1) {
-          if (DbStreamInputs::blocklistUsesMediaName()) {
-            blocklist.append(it->name + ":" + it->media_name);
-          } else {
-            blocklist.append(it->name);
-          }
-
-          DbStreamInputs::setBlocklist(blocklist);
-        }
+      if (!it->is_blocklisted) {
+        blocklist.removeIf([&](const QString& item) { return matches({item}); });
+      } else if (!matches(blocklist)) {
+        blocklist.append(uses_media_name ? it->name + ":" + it->media_name : it->name);
       }
-    } else {
-      if (it->media_class == tags::pipewire::media_class::output_stream) {
-        auto blocklist = DbStreamOutputs::blocklist();
 
-        auto idx = blocklist.indexOf(it->name);
+      return blocklist;
+    };
 
-        idx = (idx == -1) ? blocklist.indexOf(it->application_id) : idx;
-
-        idx = (idx == -1) ? blocklist.indexOf(it->name + ":" + it->media_name) : idx;
-
-        if (idx != -1) {
-          blocklist.removeAt(idx);
-
-          DbStreamOutputs::setBlocklist(blocklist);
-        }
-      } else if (it->media_class == tags::pipewire::media_class::input_stream) {
-        auto blocklist = DbStreamInputs::blocklist();
-
-        auto idx = blocklist.indexOf(it->name);
-
-        idx = (idx == -1) ? blocklist.indexOf(it->application_id) : idx;
-
-        idx = (idx == -1) ? blocklist.indexOf(it->name + ":" + it->media_name) : idx;
-
-        if (idx != -1) {
-          blocklist.removeAt(idx);
-
-          DbStreamInputs::setBlocklist(blocklist);
-        }
-      }
+    if (it->media_class == tags::pipewire::media_class::output_stream) {
+      DbStreamOutputs::setBlocklist(change(DbStreamOutputs::blocklist(), DbStreamOutputs::blocklistUsesMediaName()));
+    } else if (it->media_class == tags::pipewire::media_class::input_stream) {
+      DbStreamInputs::setBlocklist(change(DbStreamInputs::blocklist(), DbStreamInputs::blocklistUsesMediaName()));
     }
 
     Q_EMIT dataChanged(index, index, {static_cast<int>(Roles::IsBlocklisted)});
