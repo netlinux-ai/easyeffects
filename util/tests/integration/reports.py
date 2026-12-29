@@ -871,7 +871,8 @@ def old_sound_after_pause(t, name):
 def same_sound_after_pause(t, name):
     """The effects sound the same after a short pause, and after one that is long enough to release them.
     Issue 5159."""
-    signal = audio.padded(audio.rich(2))
+    # The echo of one second has to end before the player leaves: PipeWire stops our filters at that moment
+    signal = audio.padded(audio.rich(2), after=1.5)
     worst = -240
     with t.session() as s:
         room = {**long_impulse(s), "autogain": True}
