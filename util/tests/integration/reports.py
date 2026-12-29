@@ -1138,31 +1138,31 @@ def video_clock(t, name):
     """The position that a web browser uses to show the pictures of a video advances as steadily through our sink as
     without us. Issues 4470, 5374."""
 
-    def worst(s, device):
-        results = []
+    def measure(s, device):
         first = s.browser("first", device)  # a sleeping card needs some time to know its delay
         time.sleep(3)
         first.quit()
-        for n in range(3):
-            b = s.browser(f"video{n}", device)
-            pairs = b.clock(5)
-            b.quit()
-            late = np.array([position - real for real, position in pairs if position > 0])
-            check(len(late) > 100, "the player gives no position")
-            # During the first moments nobody knows the delay of the card
-            late = late[len(late) // 10:]
-            results.append((np.abs(np.diff(late)).max() * 1000, abs(late[-1] - late[0]) * 1000))
-            time.sleep(1)
-        return [round(float(max(x)), 1) for x in zip(*results)]
+        b = s.browser("video", device)
+        pairs = np.array([p for p in b.clock(20) if p[1] > 0])
+        b.quit()
+        check(len(pairs) > 400, "the player gives no position")
+        # During the first moments nobody knows the delay of the card
+        pairs = pairs[pairs[:, 0] > pairs[0, 0] + 1]
+        real, late = pairs[:, 0], (pairs[:, 1] - pairs[:, 0]) * 1000
+        # The position swings around the right one by tens of ms, also without us. So two moments say nothing about a
+        # drift: only a line through all of them does.
+        slope, start = np.polyfit(real, late, 1)
+        return slope, np.ptp(late - slope * real - start), np.abs(np.diff(late)).max()
 
     with t.session() as s:
         begin(s, {"p": [("equalizer#0", BOOST), ("limiter#0", {})]}, load="p", EffectsPipelines={
             **NO_INPUT, "processAllOutputs": False})
         s.start_pulse()
-        direct, ours = worst(s, "speakers"), worst(s, SINK)
-        t.note(f"largest jump {direct[0]} ms without us and {ours[0]} with us, total drift {direct[1]} and {ours[1]} ms")
-        check(ours[0] < max(40, direct[0] * 1.5) and ours[1] < max(40, direct[1] * 1.5),
-              f"the clock jumps {ours[0]} ms and drifts {ours[1]} ms. Without us {direct[0]} and {direct[1]} ms")
+        direct, ours = measure(s, "speakers"), measure(s, SINK)
+        text = "drift {:.1f} ms per second, swing {:.0f} ms, largest jump {:.0f} ms"
+        t.note(f"without us: {text.format(*direct)}. With us: {text.format(*ours)}")
+        check(abs(ours[0] - direct[0]) < 10, f"the clock drifts {ours[0]:.1f} ms per second, without us {direct[0]:.1f}")
+        check(ours[1] < 200 and ours[2] < 100, f"the clock is not steady: {text.format(*ours)}")
         s.stop()
 
 
