@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <format>
 #include <string>
+#include <system_error>
 #include "presets_directory_manager.hpp"
 #include "presets_list_model.hpp"
 #include "util.hpp"
@@ -58,7 +59,17 @@ auto RnnoiseManager::import_rnnoise_file(const std::string& file_path) -> Import
 
   out_path.replace_extension(DirectoryManager::rnnoise_ext);
 
-  std::filesystem::copy_file(p, out_path, std::filesystem::copy_options::overwrite_existing);
+  // It fails, for example, when the file is already the one in our folder
+
+  std::error_code error_copy;
+
+  std::filesystem::copy_file(p, out_path, std::filesystem::copy_options::overwrite_existing, error_copy);
+
+  if (error_copy) {
+    util::warning(std::format("Cannot import {}: {}", p.string(), error_copy.message()));
+
+    return ImportState::no_regular_file;
+  }
 
   util::debug(std::format("Irs file successfully imported to: {}", out_path.string()));
 

@@ -648,6 +648,15 @@ bool Manager::importPresets(const PipelineType& pipeline_type, const QList<QStri
       const std::filesystem::path out_path = conf_dir / input_path.filename();
 
       try {
+        const auto json = nlohmann::json::parse(std::ifstream(input_path));
+
+        if (const auto* const section = (pipeline_type == PipelineType::output) ? "output" : "input";
+            !json.is_object() || !json.contains(section)) {
+          util::warning(std::format("{} is not an {} preset", input_path.string(), section));
+
+          return false;
+        }
+
         std::filesystem::copy_file(input_path, out_path, std::filesystem::copy_options::overwrite_existing);
 
         util::debug(std::format("Imported preset to: {}", out_path.string()));

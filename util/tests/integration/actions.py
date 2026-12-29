@@ -402,3 +402,21 @@ def import_preset(t, name):
         s.check_alive()
         check(not (folder / "nonsense.json").exists(), "a file that is not a preset was imported")
         s.stop()
+
+
+@test(gui=True)
+def import_noise_model(t, name):
+    """In the window a noise model is imported. Choosing the one that is already there does no harm."""
+    with t.session() as s:
+        (s.root / "my model.rnnn").write_text("not checked here")
+        begin(s, {"p": [("rnnoise#0", {})]}, load="p", **EFFECT_PAGE)
+        folder = s.root / "data/easyeffects/rnnoise"
+        ui = Interface(s)
+        for path in (s.root / "my model.rnnn", folder / "my model.rnnn"):
+            ui.click("Import model")
+            write_path(s, path)
+            wait_for("the model in our folder", (folder / "my model.rnnn").exists, 5)
+            time.sleep(1)
+            s.check_alive()
+        check((folder / "my model.rnnn").read_text() == "not checked here", "the model was damaged")
+        s.stop()
