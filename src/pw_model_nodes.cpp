@@ -625,8 +625,8 @@ auto Nodes::get_nodes_by_device_id(const uint& id) -> QList<NodeInfo> {
 
 auto Nodes::is_excluded(const NodeInfo& node, const QStringList& blocklist, const bool& uses_media_name) -> bool {
   const auto starts_with = [&](const QString& text) {
-    return !text.isEmpty() &&
-           (node.name.startsWith(text) || node.application_id.startsWith(text) || node.app_process_binary.startsWith(text));
+    return !text.isEmpty() && (node.name.startsWith(text) || node.application_id.startsWith(text) ||
+                               node.app_process_binary.startsWith(text));
   };
 
   return std::ranges::any_of(blocklist, [&](const QString& item) {
@@ -636,7 +636,8 @@ auto Nodes::is_excluded(const NodeInfo& node, const QStringList& blocklist, cons
 
     const auto colon = item.indexOf(':');
 
-    return uses_media_name && colon != -1 && starts_with(item.first(colon)) && item.sliced(colon + 1) == node.media_name;
+    return uses_media_name && colon != -1 && starts_with(item.first(colon)) &&
+           item.sliced(colon + 1) == node.media_name;
   });
 }
 

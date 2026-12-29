@@ -62,9 +62,10 @@ int main(int argc, char* argv[]) {
   // The kind of file that AutoEq makes, also with the line ends of Windows
 
   for (const std::string end : {"\n", "\r\n"}) {
-    check(apo("Preamp: -6.4 dB" + end + "Filter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.70" + end +
-              "Filter 2: ON PK Fc 1,200 Hz Gain -3.2 dB Q 1.41" + end + "Filter 3: OFF PK Fc 50 Hz Gain 1 dB Q 1" + end),
-          "a good file was refused");
+    check(
+        apo("Preamp: -6.4 dB" + end + "Filter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.70" + end +
+            "Filter 2: ON PK Fc 1,200 Hz Gain -3.2 dB Q 1.41" + end + "Filter 3: OFF PK Fc 50 Hz Gain 1 dB Q 1" + end),
+        "a good file was refused");
     check(settings.numBands() == 3 && near(settings.inputGain(), -6.4), "wrong number of bands or preamp");
     check(near(left.band0Frequency(), 105) && near(left.band0Gain(), 5.5) && near(left.band0Q(), 0.7), "wrong band 0");
     check(near(right.band1Frequency(), 1200) && near(right.band1Gain(), -3.2), "wrong band 1");
@@ -78,12 +79,25 @@ int main(int argc, char* argv[]) {
 
   // Every type of filter. After exporting it, the same equalizer comes back.
 
-  for (const auto& [type, label] : std::initializer_list<std::pair<std::string, QString>>{
-           {"PK", "Bell"},         {"Modal", "Bell"},       {"PEQ", "Bell"},        {"LP", "Lo-pass"},
-           {"LPQ", "Lo-pass"},     {"HP", "Hi-pass"},       {"HPQ", "Hi-pass"},     {"BP", "Bandpass"},
-           {"LS", "Lo-shelf"},     {"LSC", "Lo-shelf"},     {"LS 6dB", "Lo-shelf"}, {"LS  12dB", "Lo-shelf"},
-           {"HS", "Hi-shelf"},     {"HSC", "Hi-shelf"},     {"HS 6dB", "Hi-shelf"}, {"HS 12dB", "Hi-shelf"},
-           {"NO", "Notch"},        {"AP", "Allpass"},       {"XY", "Off"}}) {
+  for (const auto& [type, label] : std::initializer_list<std::pair<std::string, QString>>{{"PK", "Bell"},
+                                                                                          {"Modal", "Bell"},
+                                                                                          {"PEQ", "Bell"},
+                                                                                          {"LP", "Lo-pass"},
+                                                                                          {"LPQ", "Lo-pass"},
+                                                                                          {"HP", "Hi-pass"},
+                                                                                          {"HPQ", "Hi-pass"},
+                                                                                          {"BP", "Bandpass"},
+                                                                                          {"LS", "Lo-shelf"},
+                                                                                          {"LSC", "Lo-shelf"},
+                                                                                          {"LS 6dB", "Lo-shelf"},
+                                                                                          {"LS  12dB", "Lo-shelf"},
+                                                                                          {"HS", "Hi-shelf"},
+                                                                                          {"HSC", "Hi-shelf"},
+                                                                                          {"HS 6dB", "Hi-shelf"},
+                                                                                          {"HS 12dB", "Hi-shelf"},
+                                                                                          {"NO", "Notch"},
+                                                                                          {"AP", "Allpass"},
+                                                                                          {"XY", "Off"}}) {
     const auto state = [&] {
       return std::tuple{left.bandTypeLabels()[left.band0Type()], left.band0Frequency(), left.band0Gain(),
                         left.band0Q()};
@@ -116,9 +130,9 @@ int main(int argc, char* argv[]) {
               std::abs(std::get<2>(again) - std::get<2>(imported)) < 0.01 &&
               std::abs(std::get<3>(again) - std::get<3>(imported)) < 0.01,
           type + " is different after exporting it: " + std::to_string(std::get<1>(imported)) + " Hz, " +
-              std::to_string(std::get<2>(imported)) + " dB, Q " + std::to_string(std::get<3>(imported)) +
-              " became " + std::to_string(std::get<1>(again)) + " Hz, " + std::to_string(std::get<2>(again)) +
-              " dB, Q " + std::to_string(std::get<3>(again)));
+              std::to_string(std::get<2>(imported)) + " dB, Q " + std::to_string(std::get<3>(imported)) + " became " +
+              std::to_string(std::get<1>(again)) + " Hz, " + std::to_string(std::get<2>(again)) + " dB, Q " +
+              std::to_string(std::get<3>(again)));
   }
 
   // More bands than we have, and values that are out of range

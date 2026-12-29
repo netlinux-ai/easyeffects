@@ -465,9 +465,10 @@ void NodeManager::onNodeInfo(void* object, const pw_node_info* info) {
         is_output ? DbStreamOutputs::blocklistUsesMediaName() : DbStreamInputs::blocklistUsesMediaName());
 
     if (nd->nd_info->is_blocklisted && !was_blocklisted) {
-      util::debug(std::format(R"(The stream "{}" with process binary "{}", ID "{}" and media name "{}" has been excluded.)",
-                              nd->nd_info->name.toStdString(), nd->nd_info->app_process_binary.toStdString(),
-                              nd->nd_info->application_id.toStdString(), nd->nd_info->media_name.toStdString()));
+      util::debug(
+          std::format(R"(The stream "{}" with process binary "{}", ID "{}" and media name "{}" has been excluded.)",
+                      nd->nd_info->name.toStdString(), nd->nd_info->app_process_binary.toStdString(),
+                      nd->nd_info->application_id.toStdString(), nd->nd_info->media_name.toStdString()));
     }
   }
 
@@ -591,9 +592,8 @@ void NodeManager::take_stream(const NodeData& nd, const NodeInfo& our_device, co
     if (target->time - nd.added > 1500ms) {
       const auto nodes = model_nodes.get_list();
 
-      const auto node = std::ranges::find_if(nodes, [&](const auto& n) {
-        return is_number ? n.serial == serial : n.name.toStdString() == target->value;
-      });
+      const auto node = std::ranges::find_if(
+          nodes, [&](const auto& n) { return is_number ? n.serial == serial : n.name.toStdString() == target->value; });
 
       if (node != nodes.end() && node->name != device_in_use) {
         return;
@@ -628,7 +628,7 @@ void NodeManager::release_excluded_stream(const NodeData& nd, const bool& at_any
   uint64_t serial = 0U;
 
   const auto is_ours = util::str_to_num(target->value, serial) ? serial == our_device.serial
-                                                              : target->value == our_device.name.toStdString();
+                                                               : target->value == our_device.name.toStdString();
 
   if (!is_ours) {
     return;
