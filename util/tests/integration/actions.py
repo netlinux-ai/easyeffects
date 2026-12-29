@@ -323,7 +323,7 @@ def manage_impulses(t, name):
             time.sleep(0.5)
             s.run("xdotool", "key", "Escape")
             time.sleep(1)
-            return audio.read(path)[0]
+            return audio.read(path)
 
         for result, second in (("twice", None), ("mixed", "b other")):
             x = combine(result, second)
@@ -350,7 +350,11 @@ def manage_autoload(t, name):
         ui = Interface(s)
         ui.click("Presets", 2)
         ui.click("Autoload", 1.5)
-        check("speakers" in ui.names(), "the device in use is not selected")
+        ui.click("headset")  # the first one of the list
+        ui.click("speakers", 1.5)
+        # The state of the devices changes while the user is choosing the preset
+        s.play(audio.stereo(audio.tone(500, 0.5)), wait=True)
+        time.sleep(1)
         ui.click("Create", 1.5)
         files = wait_for("the file of the profile", lambda: list(folder.glob("*.json")), 5)
         profile = json.loads(files[0].read_text())
@@ -390,6 +394,8 @@ def import_preset(t, name):
         write_path(s, s.root / "from a friend.json")
         wait_for("the imported preset", (folder / "from a friend.json").exists, 5)
         s.load_preset("from a friend")
+        if "Import preset file" not in ui.names():
+            ui.click("Presets", 2)
         ui.click("Import preset file")
         write_path(s, s.root / "nonsense.json")
         time.sleep(1)
