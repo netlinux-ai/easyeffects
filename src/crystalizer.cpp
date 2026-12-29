@@ -119,11 +119,13 @@ Crystalizer::Crystalizer(const std::string& tag, pw::Manager* pipe_manager, Pipe
 Crystalizer::~Crystalizer() {
   stop_worker();
 
-  std::scoped_lock<std::mutex> lock(data_mutex);
+  // Before taking the mutex. The audio thread may be waiting for it, and this waits for the audio thread.
 
   if (connected_to_pw) {
     disconnect_from_pw();
   }
+
+  std::scoped_lock<std::mutex> lock(data_mutex);
 
   settings->disconnect();
 

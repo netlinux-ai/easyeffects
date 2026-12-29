@@ -193,6 +193,24 @@ def noise_models(t, name):
     check(not bad, f"the noise is not removed with: {', '.join(bad)}")
 
 
+def controls(effect):
+    """The controls of an effect and their limits, from the files that define them."""
+    space = "{http://www.kde.org/standards/kcfg/1.0}"
+    for entry in ElementTree.parse(KCFG / f"easyeffects_db_{effect}.kcfg").iter(f"{space}entry"):
+        kind, low, high = entry.get("type"), entry.find(f"{space}min"), entry.find(f"{space}max")
+        name = entry.get("name")
+        name = name[0].lower() + name[1:]
+        if kind == "Bool":
+            yield name, ("true", "false"), "false"
+        elif kind == "Enum":
+            choices = entry.findall(f"{space}choices/{space}choice")
+            if choices:
+                yield name, tuple(str(i) for i in range(len(choices))), "0"
+        elif kind in ("Int", "Double", "UInt") and low is not None and high is not None:
+            default = entry.find(f"{space}default")
+            yield name, (low.text, high.text), default.text if default is not None else low.text
+
+
 @test(cases=tuple(str(i) for i in range(1, 9)))
 def every_control(t, name):
     """Every control of every effect is moved to its limits during playback. Issues 5522, 4978, 4979."""

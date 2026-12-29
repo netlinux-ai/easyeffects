@@ -427,12 +427,6 @@ void EffectsBase::clear_old_sound_soon() {
 void EffectsBase::remove_unused_filters() {
   auto list = (pipeline_type == PipelineType::output ? DbStreamOutputs::plugins() : DbStreamInputs::plugins());
 
-  if (list.empty()) {
-    plugins.clear();
-
-    return;
-  }
-
   for (auto it = plugins.begin(); it != plugins.end();) {
     auto key = it->first;
 
@@ -446,6 +440,10 @@ void EffectsBase::remove_unused_filters() {
       }
 
       plugin->bypass = true;
+
+      // In the single node nobody else removes the links of its sidechain
+
+      plugin->unlink_probe();
 
       if (plugin->connected_to_pw) {
         plugin->disconnect_from_pw();
