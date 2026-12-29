@@ -338,6 +338,41 @@ def manage_impulses(t, name):
 
 
 @test(gui=True)
+def rename_impulse(t, name):
+    """An impulse gets exactly the name that was written, never replaces another one, and can be deleted."""
+    with t.session() as s:
+        folder = s.root / "data/easyeffects/irs"
+        begin(s, {"p": [("convolver#0", {})]}, load="p", **EFFECT_PAGE)
+        for n, file in enumerate(("other", "room")):
+            s.write_impulse(file, np.full((480, 2), 0.1 * (n + 1)))
+        content = {f.stem: f.read_bytes() for f in folder.glob("*.irs")}
+        files = lambda: sorted(f.name for f in folder.iterdir())
+        ui = Interface(s)
+        ui.click("Impulses", 1.5)
+
+        def rename(new):
+            ui.click("More Actions", 1.0)  # the last one is that of the last impulse
+            ui.click("Rename this impulse", 1.0)
+            s.run("xdotool", "key", "ctrl+a", "type", "--delay", "40", new)
+            time.sleep(0.5)
+            ui.click("Rename", 2)
+
+        rename("room 2.5")
+        check(files() == ["other.irs", "room 2.5.irs"], f"after the name 'room 2.5' the files are {files()}")
+        rename("other")
+        check(len(files()) == 2 and (folder / "other.irs").read_bytes() == content["other"],
+              f"another impulse was replaced: {files()}")
+        s.check_alive()
+        last = files()[-1]
+        ui.click("More Actions", 1.0)
+        ui.click("Delete this impulse", 1.0)
+        ui.click("OK", 1.5)
+        check(files() == [f for f in ("other.irs", "room 2.5.irs", last) if f != last][:1], f"after deleting {last}: {files()}")
+        s.check_log()
+        s.stop()
+
+
+@test(gui=True)
 def manage_autoload(t, name):
     """In the window a preset is assigned to a device, it is loaded when the device is used, and removed again."""
     with t.session() as s:
