@@ -133,6 +133,12 @@ class Session:
     def __exit__(self, kind, value, traceback):
         # An application that hangs survives the program that gives it its private memory
         inside = [self.app_pid()] if self.app is not None and self.app.poll() is None else []
+        if kind is not None and inside and os.environ.get("EE_DEBUGGER"):
+            # What every thread was doing when the test failed. For example EE_DEBUGGER="sudo -n gdb"
+            with open(self.artifacts / "threads.txt", "w") as f:
+                subprocess.run([*os.environ["EE_DEBUGGER"].split(), "-p", str(inside[0]), "-batch", "-ex",
+                                "thread apply all backtrace 60"], stdin=subprocess.DEVNULL, stdout=f,
+                               stderr=subprocess.DEVNULL, check=False)
         try:
             for p in reversed(self.processes):
                 if p.poll() is None:
