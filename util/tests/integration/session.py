@@ -324,8 +324,12 @@ class Session:
     def load_preset(self, name, kind="output"):
         before = self.log().count(f"/{name}.json")
         self.command("-l", name)
-        wait_for(f"the preset {name}", lambda: self.log().count(f"/{name}.json") > before
-                 or "parsing error" in self.log())
+
+        def loaded():
+            self.check_alive()
+            return self.log().count(f"/{name}.json") > before or "parsing error" in self.log()
+
+        wait_for(f"the preset {name}", loaded)
         check("parsing error" not in self.log(), f"the preset {name} is not valid")
         if self.gui:
             self.command()  # loading a preset from the command line hides the window
