@@ -361,7 +361,7 @@ auto RNNoise::get_model_from_name() -> RNNModel* {
      * unchecked the standard model switch in the UI after a plugin reset,
      * so there's no need to emit the signal in that case.
      */
-    if (!name.isEmpty()) {
+    if (!name.empty()) {
       Q_EMIT customModelLoaded(settings->modelName(), false);
     }
 
