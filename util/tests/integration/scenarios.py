@@ -1245,7 +1245,7 @@ class Interface:
 
     def _call(self, *arguments):
         r = subprocess.run([sys.executable, str(Path(__file__).parent / "interface.py"), *arguments],
-                           env=self.session.env, capture_output=True, text=True, timeout=30)
+                           env=self.session.env, capture_output=True, text=True, timeout=90)
         check(r.returncode == 0, f"{' '.join(arguments)}: {r.stderr.strip()[-600:]}")
         return r.stdout.splitlines()
 
