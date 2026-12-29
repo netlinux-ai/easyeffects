@@ -185,7 +185,7 @@ def manage_presets(t, name):
               Presets={"visiblePresetSheetPage": "localPage"})
         ui = Interface(s)
         ui.click("Presets", 2)
-        ui.type("<Import preset file", "zz mine")  # the field has no name
+        ui.type("New preset name", "zz mine")
         ui.click("Create new preset", 2)
         wait_for("the new preset", (folder / "zz mine.json").exists, 5)
         check(read("zz mine")["equalizer#0"]["output-gain"] == -6.0, "the new preset does not have the settings in use")
@@ -367,6 +367,9 @@ def manage_autoload(t, name):
         s.set_default("sink", "speakers")
         wait_for("the preset of the device", lambda: last_preset(s) == "p")
 
+        if "Autoload" not in ui.names():  # the window was drawn again with the new preset
+            ui.click("Presets", 2)
+            ui.click("Autoload", 1.5)
         ui.click("Remove this autoload preset", 1.5)
         wait_for("the profile to be deleted", lambda: not list(folder.glob("*.json")), 5)
         s.set_default("sink", "headset")

@@ -81,6 +81,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.smallSpacing
             placeholderText: i18n("New preset name") // qmllint disable
+            Accessible.name: placeholderText
             // based on https://github.com/KDE/kirigami/blob/master/src/controls/SearchField.qml
             leftPadding: {
                 if (effectiveHorizontalAlignment === TextInput.AlignRight)

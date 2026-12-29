@@ -224,6 +224,7 @@ ColumnLayout {
                             Layout.alignment: Qt.AlignCenter | Qt.AlignRight
                             Layout.rowSpan: 4
                             icon.name: "delete"
+                            Accessible.name: i18n("Remove this autoload preset") // qmllint disable
                             Controls.ToolTip.text: i18n("Remove this autoload preset")
                             Controls.ToolTip.visible: hovered
                             onClicked: {
