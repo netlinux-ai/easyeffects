@@ -599,7 +599,9 @@ def equalizer_one_channel(t, name):
         False: ("equalizer", ("left", "right"), "viewLeftChannel", "Split channels")}[chosen in ("mid", "side")]
     other = sides[1 - sides.index(chosen)]
     with t.session() as s:
-        begin(s, {"p": [(f"{effect}#0", EFFECTS[effect])]}, load="p", **EFFECT_PAGE)
+        # The buttons of the channels are further down in the page, so the window has to be higher
+        begin(s, {"p": [(f"{effect}#0", EFFECTS[effect])]}, load="p",
+              **{**EFFECT_PAGE, "Window": {**EFFECT_PAGE["Window"], "width": 1100, "height": 800}})
         ui = Interface(s)
         number = lambda n: float(s.get_property(f"{effect}#0", n))
 
@@ -630,9 +632,6 @@ def equalizer_one_channel(t, name):
         button(split)
         wait_for("separate channels", lambda: s.get_property(f"{effect}#0", "splitChannels") == "true", 5)
         if chosen == sides[1]:
-            # The button is further down in the page, so the window has to be higher
-            s.run("xdotool", "search", "--name", "Easy Effects", "windowmove", "0", "0", "windowsize", "1100", "800")
-            time.sleep(1.5)
             ui.click(f"{chosen.capitalize()} channel", 1.0)
             wait_for("the other channel", lambda: s.get_property(f"{effect}#0", view) == "false", 5)
         before = bands(other)
