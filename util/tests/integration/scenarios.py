@@ -926,18 +926,29 @@ def continuous(t, name):
     failed = []
     with t.session() as s:
         effects = effects[int(name[-1]) - 1::4]
-        begin(s, {e: [(f"{e}#0", EFFECTS.get(e, {}))] for e in effects})
+        begin(s, {"none": [], **{e: [(f"{e}#0", EFFECTS.get(e, {}))] for e in effects}})
         s.set_clock(force_quantum=1024)
-        for e in effects:
+
+        def silences(e):
+            s.load_preset("none")
             s.load_preset(e)
             out = s.capture(audio.padded(audio.rich(1), 0.3, 0.2))
             out = out[np.abs(out).max(1).cumsum() > 0]
             if e == "pitch":
                 # It moves small pieces of the sound, also into the silence before and after it
                 out = out[audio.RATE // 20:int(0.95 * audio.RATE)]
-            gaps = audio.gaps_ms(out, 1e-12, 0.4)
-            if gaps:
+            return audio.gaps_ms(out, 1e-12, 0.4)
+
+        for e in effects:
+            # Without real-time priority PipeWire itself loses a block now and then: 2 of 212 times without us, at any
+            # moment. The silence of an effect that starts is there every time.
+            gaps = [silences(e)]
+            while gaps[-1] and len(gaps) < 3:
+                gaps.append(silences(e))
+            if gaps[-1]:
                 failed.append(f"{e} {gaps}")
+            elif len(gaps) > 1:
+                t.note(f"{e}: only sometimes {gaps[0]}")
         s.stop()
     check(not failed, f"silences in ms: {'; '.join(failed)}")
 
