@@ -9,7 +9,7 @@ import numpy as np
 
 import audio
 from reports import gain
-from scenarios import NO_INPUT, Interface, begin, last_preset, test
+from scenarios import NO_INPUT, OUTPUT, SINK, SOURCE, Interface, begin, last_preset, test
 from session import Skip, check, wait_for
 
 SOFA = Path("/usr/share/libmysofa/default.sofa")
@@ -101,6 +101,56 @@ def excluded_applications(t, name):
             d = change(player)
             t.note(f"{preset}, {player}: {d:.1f} dB")
             check(abs(d - expected) < 0.5, f"with the preset '{preset}' the player '{player}' has {d:.1f} dB")
+        s.stop()
+
+
+@test(cases=("player", "recorder", "input_off", "title"))
+def excluded_after_use(t, name):
+    """An application that was used with effects is excluded while it is closed. WirePlumber remembers where every
+    application was connected to, and it must not come back to us."""
+    case = name.split(".")[1]
+    playing = case in ("player", "title")
+    ours, device = (SINK, "speakers") if playing else (SOURCE, "mic")
+    app = "test_app"
+    with t.session() as s:
+        s.add_device("speakers")
+        s.add_device("mic", "Audio/Source/Virtual")
+        s.set_default("sink", "speakers")
+        s.set_default("source", "mic")
+        sound = s.root / "song.wav"
+        audio.write(sound, np.zeros((audio.RATE * 60, 2)))
+
+        def start(first):
+            excluded = not first
+            entry = f"{app}:a song" if case == "title" else app
+            lists = {"blocklist": entry if excluded and case != "input_off" else "",
+                     "blocklistUsesMediaName": case == "title"}
+            s.write_settings(StreamOutputs={**OUTPUT, **(lists if playing else {})},
+                             StreamInputs={} if playing else lists,
+                             EffectsPipelines={"enableInputPipeline": first or case != "input_off"})
+            s.start()
+
+        def open_app():
+            # Without a target, as every normal application
+            command = ["pw-play"] if playing else ["pw-record"]
+            return s.spawn([*command, "-P", '{ node.name=%s media.name="a song" }' % app,
+                            str(sound if playing else s.root / "recording.wav")], app)
+
+        links = lambda: s.graph().targets_of(app) if playing else s.graph().sources_of(app)
+        start(True)
+        p = open_app()
+        wait_for("the application to use the effects", lambda: links() == [ours])
+        time.sleep(1.5)  # WirePlumber takes note
+        p.terminate()
+        s.stop()
+        start(False)
+        for n in range(3):
+            p = open_app()
+            wait_for(f"the excluded application to be connected to {device}", lambda: links() == [device])
+            time.sleep(1.5)
+            check(links() == [device], f"the excluded application was moved to {links()}")
+            p.terminate()
+            wait_for("it to end", lambda: not links())
         s.stop()
 
 
