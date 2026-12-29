@@ -132,6 +132,7 @@ Add a function to `integration/scenarios.py`:
 ### Problems that people report
 
 `reports.py` has the tests of what users say goes wrong. The description of each one names the issues it stands for.
+- `actions.py`: what people do every day, such as managing presets or using the test signals.
 Most of these problems happen only sometimes, so the tests repeat the situation, and `--minutes` and `--seed` make them
 last longer or take another path. A new test has to fail before the problem is fixed. Run it first with the binary of a
 version that has the problem:

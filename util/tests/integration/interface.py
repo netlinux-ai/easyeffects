@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""List or click the controls of the running application.
+"""List, click or write in the controls of the running application.
 
 It is a separate program because the accessibility bus address is read from the
 environment when the library is loaded."""
@@ -37,14 +37,18 @@ def controls():
 
 if sys.argv[1] == "list":
     print("\n".join(n for n, _ in controls()))
-else:
+elif sys.argv[2:3] != [""]:
+    # "<name" is what is at the left of the control, for those without a name
+    name, left = sys.argv[2].removeprefix("<"), sys.argv[2].startswith("<")
     for _ in range(20):
-        found = [b for n, b in controls() if n == sys.argv[2]]
+        found = [b for n, b in controls() if n == name]
         if found:
             break
         time.sleep(0.5)
     else:
         sys.exit(f"there is no control {sys.argv[2]!r} in {sorted({n for n, _ in controls() if '<' not in n})}")
     b = found[0 if sys.argv[3:] == ["first"] else -1]
-    subprocess.run(["xdotool", "mousemove", str(b.x + b.width // 2), str(b.y + b.height // 2), "sleep", "0.2",
-                    "click", "1"], check=True)
+    x = b.x - 60 if left else b.x + b.width // 2
+    subprocess.run(["xdotool", "mousemove", str(x), str(b.y + b.height // 2), "sleep", "0.2", "click", "1"], check=True)
+if sys.argv[1] == "type":  # replace the text of the control, or without a name, of the one in use
+    subprocess.run(["xdotool", "sleep", "0.3", "key", "ctrl+a", "type", "--delay", "40", sys.argv[3]], check=True)

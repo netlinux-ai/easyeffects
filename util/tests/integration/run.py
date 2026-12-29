@@ -51,6 +51,7 @@ def execute(name, function, mode, options):
 
 
 def attempt(name, function, mode, options):
+    import actions  # noqa: F401
     import reports  # noqa: F401
     import scenarios
     from session import Failure, Skip
@@ -115,6 +116,7 @@ def main():
         import numpy  # noqa: F401
     except ImportError:
         sys.exit("python3-numpy is needed")
+    import actions  # noqa: F401
     import reports  # noqa: F401
     import scenarios
 

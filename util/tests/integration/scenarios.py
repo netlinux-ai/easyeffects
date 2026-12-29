@@ -1189,7 +1189,7 @@ def input_sound(t, name):
         s.stop()
 
 
-@test(cases=("mono", "other_rate", "four_channels", "missing", "damaged"))
+@test(cases=("mono", "other_rate", "four_channels", "three_channels", "missing", "damaged"))
 def impulse(t, name):
     """The convolver reads every kind of file, and refuses the broken ones."""
     kind = name.split(".")[1]
@@ -1202,6 +1202,9 @@ def impulse(t, name):
         elif kind == "four_channels":  # left to left, left to right, right to left, right to right
             ir = np.zeros((2400, 4))
             ir[0] = 0.5, 0.25, 0.125, 0.5
+        elif kind == "three_channels":  # nobody knows what they are for
+            ir = np.zeros((2400, 3))
+            ir[0] = 0.5
         else:
             ir = np.zeros((2400, 2))
             ir[0] = 0.5
@@ -1218,7 +1221,7 @@ def impulse(t, name):
         y[1200:] += 0.25 * x[:-1200]
     elif kind == "four_channels":
         y = np.stack([0.5 * x[:, 0] + 0.125 * x[:, 1], 0.25 * x[:, 0] + 0.5 * x[:, 1]], 1)
-    elif kind in ("missing", "damaged"):
+    elif kind in ("missing", "damaged", "three_channels"):
         check(not len(audio.trim(out)) or audio.difference_db(x, out) < -60, "without a kernel the sound is changed")
         return
     elif kind == "other_rate":
@@ -1251,6 +1254,10 @@ class Interface:
 
     def names(self):
         return self._call("list")
+
+    def type(self, name, text, wait=0.5):
+        self._call("type", name, text)
+        time.sleep(wait)
 
     def click(self, name, wait=1.0, first=False):
         self._call("click", name, *(["first"] if first else []))
