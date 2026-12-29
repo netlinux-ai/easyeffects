@@ -128,6 +128,8 @@ auto MetadataManager::on_metadata_property(void* data,
       const auto known = old != mm->old_targets.end() && old->second.value == str_value;
 
       mm->targets[id] = {.value = str_value, .time = known ? old->second.time : std::chrono::steady_clock::now()};
+
+      Q_EMIT mm->streamTargetChanged(id);
     }
   }
 

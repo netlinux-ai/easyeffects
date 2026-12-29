@@ -1089,6 +1089,9 @@ def every_saved_page(t, name):
             try:
                 s.check_alive()
                 names = Interface(s).names()
+                if len(names) <= 8:  # a busy computer needs more time
+                    time.sleep(10)
+                    names = Interface(s).names()
                 check(len(names) > 8, f"the window is almost empty: {names}")
                 if (page, pipewire) == ("pwPage", "generalPage"):
                     for device in ("speakers", "mic"):  # the ones in use

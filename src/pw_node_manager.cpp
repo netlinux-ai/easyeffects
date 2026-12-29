@@ -78,7 +78,28 @@ NodeManager::NodeManager(models::Nodes& model_nodes,
       metadata_manager(metadata_manager),
       ee_sink_node(ee_sink_node),
       ee_source_node(ee_source_node),
-      list_links(list_links) {}
+      list_links(list_links) {
+  connect(
+      &metadata_manager, &MetadataManager::streamTargetChanged, this,
+      [this](uint32_t id) {
+        const auto it = streams.find(id);
+
+        if (exiting || it == streams.end() || it->second->nd_info == nullptr) {
+          return;
+        }
+
+        auto* const info = it->second->nd_info;
+
+        // The user may have changed this in the window
+
+        if (this->model_nodes.has_serial(info->serial)) {
+          info->is_blocklisted = this->model_nodes.get_node_by_id(id).is_blocklisted;
+        }
+
+        release_excluded_stream(*it->second);
+      },
+      Qt::DirectConnection);
+}
 
 void NodeManager::setNodeMute(uint64_t serial, bool state) {
   if (auto* proxy = model_nodes.get_proxy_by_serial(serial); proxy != nullptr) {
@@ -228,6 +249,11 @@ auto NodeManager::registerNode(pw_registry* registry, uint32_t id, const char* t
 
   nd->nd_info = new pw::NodeInfo();
   nd->added = std::chrono::steady_clock::now();
+
+  if (media_class == tags::pipewire::media_class::output_stream ||
+      media_class == tags::pipewire::media_class::input_stream) {
+    streams[id] = nd;
+  }
 
   nd->nd_info->proxy = proxy;
   nd->nd_info->serial = serial;
@@ -532,6 +558,8 @@ void NodeManager::onNodeInfo(void* object, const pw_node_info* info) {
   // update NodeInfo or add it if it is not in the model yet
 
   if (!nm->model_nodes.has_serial(nd->nd_info->serial)) {
+    nd->nd_info->is_blocklisted = nd->nd_info->is_blocklisted || blocklisted_media_name;
+
     auto nd_info_copy = *nd->nd_info;
 
     nm->model_nodes.append(nd_info_copy);
@@ -550,9 +578,11 @@ void NodeManager::onNodeInfo(void* object, const pw_node_info* info) {
       connect_to_ee_source();
     }
 
+    nm->release_excluded_stream(*nd);
   } else {
-    nd->nd_info->is_blocklisted =
-        blocklisted_media_name ? true : nm->model_nodes.get_node_by_id(nd->nd_info->id).is_blocklisted;
+    const auto was_blocklisted = nm->model_nodes.get_node_by_id(nd->nd_info->id).is_blocklisted;
+
+    nd->nd_info->is_blocklisted = blocklisted_media_name || was_blocklisted;
 
     // This information is updated elsewhere through the device object event
     nd->nd_info->device_route_name = nm->model_nodes.get_node_by_id(nd->nd_info->id).device_route_name;
@@ -565,6 +595,10 @@ void NodeManager::onNodeInfo(void* object, const pw_node_info* info) {
     } else if (nd->nd_info->media_class == tags::pipewire::media_class::input_stream) {
       connect_to_ee_source();
     }
+
+    // The title may have changed to an excluded one while we had the stream
+
+    nm->release_excluded_stream(*nd, !was_blocklisted);
   }
 
   if ((info->change_mask & PW_NODE_CHANGE_MASK_PARAMS) != 0U) {
@@ -623,6 +657,40 @@ void NodeManager::take_stream(const NodeData& nd, const NodeInfo& our_device, co
   metadata_manager.set_property(id, "target.node", "Spa:Id", util::to_string(our_device.id).c_str());
 
   metadata_manager.set_property(id, "target.object", "Spa:Id", util::to_string(our_device.serial).c_str());
+}
+
+void NodeManager::release_excluded_stream(const NodeData& nd, const bool& at_any_time) const {
+  using namespace std::chrono_literals;
+
+  if (nd.nd_info == nullptr || !nd.nd_info->is_blocklisted) {
+    return;
+  }
+
+  const auto id = nd.nd_info->id;
+
+  const auto* target = metadata_manager.get_target(id);
+
+  if (target == nullptr || (!at_any_time && target->time - nd.added > 1500ms)) {
+    return;
+  }
+
+  const auto& our_device =
+      (nd.nd_info->media_class == tags::pipewire::media_class::output_stream) ? ee_sink_node : ee_source_node;
+
+  uint64_t serial = 0U;
+
+  const auto is_ours = util::str_to_num(target->value, serial) ? serial == our_device.serial
+                                                              : target->value == our_device.name.toStdString();
+
+  if (!is_ours) {
+    return;
+  }
+
+  util::debug(std::format("Releasing the excluded stream {} {}", id, nd.nd_info->name.toStdString()));
+
+  metadata_manager.set_property(id, "target.node", nullptr, nullptr);
+
+  metadata_manager.set_property(id, "target.object", nullptr, nullptr);
 }
 
 void NodeManager::onNodeParam(void* data,
@@ -763,6 +831,10 @@ void NodeManager::onDestroyNodeProxy(void* data) {
   nm->model_nodes.remove_by_serial(serial);
 
   nm->metadata_manager.forget_target(nd->nd_info->id);
+
+  if (const auto it = nm->streams.find(nd->nd_info->id); it != nm->streams.end() && it->second == nd) {
+    nm->streams.erase(it);
+  }
 
   util::debug(std::format("{} {} {} has been removed", nd->nd_info->media_class.toStdString(), nd->nd_info->id,
                           nd->nd_info->name.toStdString()));

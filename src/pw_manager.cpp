@@ -717,6 +717,10 @@ void Manager::connectStreamInput(const uint& id) const {
 void Manager::set_metadata_target_node(const uint& origin_id,
                                        const uint& target_id,
                                        const uint64_t& target_serial) const {
+  if (target_serial == SPA_ID_INVALID) {
+    return;  // our device does not exist yet. The streams are connected when it does
+  }
+
   lock();
 
   // target.node for backward compatibility with old PW session managers

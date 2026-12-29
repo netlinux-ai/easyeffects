@@ -86,6 +86,9 @@ class MetadataManager : public QObject {
   }
 
  Q_SIGNALS:
+  // Emitted in PipeWire's thread
+  void streamTargetChanged(uint32_t id);
+
   void defaultSinkChanged(const QString& name);
   void defaultSourceChanged(const QString& name);
   void eeSinkIsDefaultChanged(bool is_default);

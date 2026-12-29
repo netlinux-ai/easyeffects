@@ -29,6 +29,14 @@
 #include "tags_local_server.hpp"
 #include "util.hpp"
 
+namespace {
+
+// The application may be busy, for example loading a preset. In milliseconds
+
+constexpr int answer_timeout = 5000;
+
+}  // namespace
+
 LocalClient::LocalClient(QObject* parent) : QObject(parent), client(std::make_unique<QLocalSocket>(this)) {
   auto sys_path =
       std::filesystem::exists("/.flatpak-info") ? QStandardPaths::TempLocation : QStandardPaths::RuntimeLocation;
@@ -76,7 +84,7 @@ auto LocalClient::getMicrophoneMonitoring() -> QString {
   client->write(tags::local_server::get_microphone_monitoring);
   client->flush();
 
-  if (client->waitForReadyRead(500)) {
+  if (client->waitForReadyRead(answer_timeout)) {
     return QString::fromUtf8(client->readAll());
   }
 
@@ -99,7 +107,7 @@ auto LocalClient::getAudioSharing() -> QString {
   client->write(tags::local_server::get_audio_sharing);
   client->flush();
 
-  if (client->waitForReadyRead(500)) {
+  if (client->waitForReadyRead(answer_timeout)) {
     return QString::fromUtf8(client->readAll());
   }
 
@@ -122,7 +130,7 @@ auto LocalClient::getGlobalBypass() -> QString {
   client->write(tags::local_server::get_global_bypass);
   client->flush();
 
-  if (client->waitForReadyRead(500)) {
+  if (client->waitForReadyRead(answer_timeout)) {
     return QString::fromUtf8(client->readAll());
   }
 
@@ -141,7 +149,7 @@ auto LocalClient::getLastLoadedPreset(PipelineType pipeline_type) -> QString {
   client->write(msg.c_str());
   client->flush();
 
-  if (client->waitForReadyRead(500)) {
+  if (client->waitForReadyRead(answer_timeout)) {
     return QString::fromUtf8(client->readAll());
   }
 

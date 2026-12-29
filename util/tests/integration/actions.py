@@ -104,6 +104,22 @@ def excluded_applications(t, name):
         s.stop()
 
 
+def remember(session, kind, device):
+    """Make sure that WirePlumber remembers the device. Whether it takes note by itself depends on who is faster."""
+    session.stop_session_manager()
+    path = session.root / "state/wireplumber/stream-properties"
+    lines, found = [], 0
+    for line in path.read_text().splitlines():
+        if line.startswith(kind):
+            key, value = line.split("=", 1)
+            line = f"{key}={json.dumps({**json.loads(value), 'target': device})}"
+            found += 1
+        lines.append(line)
+    check(found, f"WirePlumber has not saved anything about {kind}")
+    path.write_text("\n".join(lines) + "\n")
+    session.start_session_manager()
+
+
 @test(cases=("player", "recorder", "input_off", "title"))
 def excluded_after_use(t, name):
     """An application that was used with effects is excluded while it is closed. WirePlumber remembers where every
@@ -145,6 +161,9 @@ def excluded_after_use(t, name):
         time.sleep(1.5)  # WirePlumber takes note
         p.terminate()
         s.stop()
+        remember(s, "Output/Audio" if playing else "Input/Audio", ours)
+        s.set_default("sink", "speakers")
+        s.set_default("source", "mic")
         start(False)
         for n in range(3):
             p = open_app()

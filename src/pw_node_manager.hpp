@@ -32,6 +32,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -102,6 +103,17 @@ class NodeManager : public QObject {
    * it to a different one while it was playing or recording.
    */
   void take_stream(const NodeData& nd, const NodeInfo& our_device, const QString& device_in_use) const;
+
+  /**
+   * The session manager gives a new stream the device that another one with the
+   * same role had the last time. If that is ours an excluded stream has to be
+   * taken out of it. Later it is a decision of the user, that we respect.
+   */
+  void release_excluded_stream(const NodeData& nd, const bool& at_any_time = false) const;
+
+  // The streams that exist, by id. Used only in PipeWire's thread
+
+  std::map<uint32_t, NodeData*> streams;
 
   inline static bool exiting = false;
 
