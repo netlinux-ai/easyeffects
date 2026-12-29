@@ -639,6 +639,14 @@ auto Lv2Wrapper::map_urid(const std::string& uri) -> LV2_URID {
 }
 
 void Lv2Wrapper::load_ui() {
+  /**
+   * The window keeps a pointer to the instance, and opening it takes a while.
+   * Until it is open destroy_instance does not know that it has to be closed.
+   * So the instance can not be destroyed in the meantime.
+   */
+
+  std::scoped_lock<std::mutex> lock(instance_mutex);
+
   native_ui.load();
 }
 void Lv2Wrapper::notify_ui() {
