@@ -22,6 +22,7 @@
 #include <pipewire/core.h>
 #include <pipewire/filter.h>
 #include <pipewire/thread-loop.h>
+#include <spa/pod/builder.h>
 #include <spa/node/io.h>
 #include <spa/utils/hook.h>
 #include <sys/types.h>

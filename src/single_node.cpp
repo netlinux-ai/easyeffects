@@ -28,6 +28,8 @@
 #include <spa/pod/iter.h>
 #include <spa/pod/builder.h>
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <chrono>
 #include <cstdlib>
 #include <memory>
