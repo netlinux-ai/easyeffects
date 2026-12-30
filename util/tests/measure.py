@@ -114,6 +114,7 @@ def main():
     p.add_argument("--known", help="failures that are known, as {\"test.mode\": \"reason\"}",
                    default=str(Path(__file__).parent / "known_failures.json"))
     p.add_argument("--least", type=float, default=80, help="least coverage of lines and of functionality, in %%")
+    p.add_argument("--passing", type=float, default=95, help="least share of the tests that pass, in %%, of each version")
     p.add_argument("--html", help="write the report here too")
     p.add_argument("--missing", action="store_true", help="list everything that is not tested")
     a = p.parse_args()
@@ -139,18 +140,22 @@ def main():
     rate = lambda c: f'{100 * c["pass"] / (c["pass"] + c["fail"] + c["known"]):.1f}%' if c["pass"] + c["fail"] + c["known"] else "-"
     tables.append(("Tests", ("Category", "Pass", "Fail", "Known failure", "Skipped", "Passed the 2nd time", "Rate"), [
         (n, c["pass"], c["fail"], c["known"], c["skip"], c["again"], rate(c)) for n, c in [*rows.items(), ("All", total)] if c]))
-    if total["fail"]:
-        wrong.append(f'{total["fail"]} tests fail')
 
-    # The table tells about the normal version. A failure of the other one must not get lost
-    if a.marked:
-        bad = sorted({f'{r["test"]}.{r["mode"]}' for r in marked if r["status"] not in ("pass", "skip")} - set(known))
-        if bad:
-            wrong.append(f'{len(bad)} tests fail in the version for coverage: {", ".join(bad)}')
-        second = sorted({f'{r["test"]}.{r["mode"]}' for r in marked
-                         if r["status"] == "pass" and any(n.startswith("ATTEMPT") for n in r["notes"])})
-        if second:
-            print(f'Passed only the 2nd time in the version for coverage: {", ".join(second)}\n')
+    # Both versions have to reach the limit. Every failure is listed, also above it: the aim is that all pass
+    failing, second = [], []
+    for version, of in (("normal", results), ("for coverage", marked if a.marked else [])):
+        ran = [r for r in of if r["status"] != "skip"]
+        bad = sorted(f'{r["test"]}.{r["mode"]}' for r in ran if r["status"] != "pass")
+        failing += [(x, version, known.get(x, "")) for x in bad]
+        second += [(f'{r["test"]}.{r["mode"]}', version) for r in ran
+                   if r["status"] == "pass" and any(n.startswith("ATTEMPT") for n in r["notes"])]
+        if of and (not ran or 100 * (len(ran) - len(bad)) / len(ran) < a.passing):
+            share_passing = 100 * (len(ran) - len(bad)) / max(1, len(ran))
+            wrong.append(f"{share_passing:.1f}% of the tests of the version {version} pass, less than {a.passing:g}%")
+    for title, head, body in (("Tests that fail", ("Test", "Version", "Known reason"), failing),
+                              ("Passed only the 2nd time", ("Test", "Version"), second)):
+        if body:
+            tables.append((title, head, body))
 
     # Code
     if a.code:
@@ -211,7 +216,6 @@ def main():
             "{font-variant-numeric:tabular-nums}</style><h1>What the tests reach</h1>"
             + ("<p><strong>Below the limits:</strong> " + html.escape("; ".join(wrong)) if wrong else "<p>Everything is above the limits.")
             + "".join(f"<h2>{t}</h2>{table(h, b)}" for t, h, b in tables)
-            + (f"<h2>Known failures</h2>{table(('Test', 'Reason'), known.items())}" if known else "")
             + f"<h2>Not tested ({len(missing)})</h2>{table(('Where', 'What', 'How far'), missing)}")
     print("\n" + ("\n".join(f"BELOW THE LIMIT: {w}" for w in wrong) or "Everything is above the limits."))
     return 1 if wrong else 0

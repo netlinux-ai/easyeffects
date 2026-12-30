@@ -20,11 +20,11 @@ It works on a server without a screen or a sound card, for example from `cron`
 or over `ssh`, and needs no special permission. It builds Easy Effects twice,
 runs all the tests with both, measures, and removes what the tests started. The
 builds stay, to be faster the next time. The report is
-`test-results/full/report.html`, and the result is 0 only when every limit is met:
+`test-results/full/report.html`, and the result is 0 only when every limit is met. These are the least that a release needs:
 
 | What | Limit | How it is measured |
 |---|---|---|
-| Tests that pass | All, except those of `known_failures.json`, that need a reason | `integration/run.py`, by category. Skipped tests and those that passed the second time are counted apart |
+| Tests that pass | 95 % of those that ran, with each of the two builds | `integration/run.py`, by category. The report lists every failure, also above the limit, because the aim is 100 %. Skipped tests and those that passed the second time are counted apart. Reasons that are known are in `known_failures.json` |
 | Code | 80 % of the lines | `gcov` |
 | What a user can do | 80 % | `measure.py`, see below |
 

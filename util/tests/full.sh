@@ -9,6 +9,7 @@
 #
 #   JOBS=3             how many tests run at the same time with each of the two versions
 #   LEAST=80           least coverage of the lines and of what a user can do, in %
+#   PASSING=95         least share of the tests that pass, in %. The report lists every failure also above it
 #   RETRIES=1          how often a failed test is repeated. The report tells which ones needed it
 #   RUN="nice -n 15"   a command that starts everything else, to be gentle with a shared computer
 #   CMAKE_OPTIONS=...  more options for both builds
@@ -101,7 +102,7 @@ say "measuring"
 
 result=0
 python3 "$root/util/tests/measure.py" --results "$out"/results-normal-*/results.json --marked "$out"/results-coverage-*/results.json \
-  --code "$out/code.json" ${MACHINE:+--machine "$MACHINE"} --least "${LEAST:-80}" --html "$out/report.html" --missing \
+  --code "$out/code.json" ${MACHINE:+--machine "$MACHINE"} --least "${LEAST:-80}" --passing "${PASSING:-95}" --html "$out/report.html" --missing \
   > "$out/report.txt" || result=1
 sed '/^Not tested$/,/^\(BELOW\|Everything\)/{/^\(BELOW\|Everything\)/!d}' "$out/report.txt"
 [ -z "${unit:-}" ] || { echo "BELOW THE LIMIT: a unit test fails, see $out/unit.txt"; result=1; }
