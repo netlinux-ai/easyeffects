@@ -27,6 +27,7 @@
 #include <sys/types.h>
 #include <QTimer>
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -212,6 +213,10 @@ class PluginBase : public QObject {
   std::unique_ptr<lv2::Lv2Wrapper> lv2_wrapper;
 
   PluginBaseWorker* baseWorker;
+
+  // Run something in the main thread, once the worker thread has done what it was asked for before
+
+  void after_worker(std::function<void()> action);
 
   QThread workerThread;
 

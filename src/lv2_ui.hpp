@@ -24,6 +24,7 @@
 #include <lv2/ui/ui.h>
 #include <lv2/urid/urid.h>
 #include <sys/types.h>
+#include <atomic>
 #include <memory>
 #include <mutex>
 
@@ -35,6 +36,10 @@ class NativeUi {
  public:
   explicit NativeUi(Lv2Wrapper* wrapper);
   ~NativeUi();
+
+  // To be called before load. It makes has_ui true
+
+  void reserve();
 
   void load();
   void notify();
@@ -69,6 +74,8 @@ class NativeUi {
   std::recursive_mutex ui_mutex;
 
   int busy = 0;
+
+  std::atomic<bool> in_use = false;
 
   [[nodiscard]] auto work_with_toolkit() {
     busy++;

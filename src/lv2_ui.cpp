@@ -77,10 +77,16 @@ NativeUi::~NativeUi() {
   close();
 }
 
+void NativeUi::reserve() {
+  in_use = true;
+}
+
 void NativeUi::load() {
   const std::scoped_lock<std::recursive_mutex> lku(ui_mutex);
 
   if (busy || !wrapper->has_instance()) {
+    in_use = ui_handle != nullptr;
+
     return;
   }
 
@@ -89,6 +95,8 @@ void NativeUi::load() {
   LilvUIs* uis = lilv_plugin_get_uis(wrapper->get_lilv_plugin());
 
   if (!uis) {
+    in_use = false;
+
     return;
   }
 
@@ -250,6 +258,8 @@ void NativeUi::load() {
 
   lilv_uis_free(uis);
 
+  in_use = ui_handle != nullptr;
+
   // Initialize UI with current control values
   if (ui_descriptor && ui_handle) {
     for (const auto& p : wrapper->ports) {
@@ -299,6 +309,7 @@ void NativeUi::close() {
   auto* library = std::exchange(libhandle, nullptr);
 
   idle_iface = nullptr;
+  in_use = false;
 
   const auto guard = work_with_toolkit();
 
@@ -338,7 +349,7 @@ void NativeUi::sync_to_database() {
 }
 
 bool NativeUi::has_ui() const {
-  return ui_handle != nullptr;
+  return in_use;
 }
 
 }  // namespace lv2

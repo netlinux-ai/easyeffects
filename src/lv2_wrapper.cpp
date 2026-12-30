@@ -31,6 +31,8 @@
 #include <lv2/ui/ui.h>
 #include <lv2/urid/urid.h>
 #include <sys/types.h>
+#include <QCoreApplication>
+#include <QThread>
 #include <algorithm>
 #include <array>
 #include <climits>
@@ -51,6 +53,8 @@ namespace lv2 {
 
 Lv2Wrapper::Lv2Wrapper(const std::string& plugin_uri)
     : plugin_uri(plugin_uri), world(lilv_world_new()), native_ui(this) {
+  main_thread.moveToThread(QCoreApplication::instance()->thread());
+
   if (world == nullptr) {
     util::warning("Failed to initialized the world");
 
@@ -87,6 +91,8 @@ Lv2Wrapper::Lv2Wrapper(const std::string& plugin_uri)
 }
 
 Lv2Wrapper::~Lv2Wrapper() {
+  close_ui_of_instance();
+
   destroy_instance();
 
   if (world != nullptr) {
@@ -234,10 +240,26 @@ void Lv2Wrapper::create_ports() {
 }
 
 auto Lv2Wrapper::create_instance(const uint& rate) -> bool {
-  std::scoped_lock<std::mutex> lock(instance_mutex);
+  std::unique_lock<std::mutex> lock(instance_mutex);
 
   if (instance != nullptr && this->rate == rate) {
     return true;
+  }
+
+  if (native_ui.has_ui()) {
+    // The window uses the instance that will be replaced. Until the main thread closes it we go on with the old one.
+
+    lock.unlock();
+
+    if (!in_main_thread()) {
+      QMetaObject::invokeMethod(&main_thread, [this, rate] { create_instance(rate); }, Qt::QueuedConnection);
+
+      return true;
+    }
+
+    close_ui_of_instance();
+
+    lock.lock();
   }
 
   destroy_instance();
@@ -342,16 +364,32 @@ auto Lv2Wrapper::create_instance(const uint& rate) -> bool {
     instance_active = true;
   }
 
-  if (reopen_ui) {
-    reopen_ui = false;
+  lock.unlock();
 
-    native_ui.load();
+  if (reopen_ui.exchange(false)) {
+    QMetaObject::invokeMethod(&main_thread, [this] { load_ui(); }, Qt::QueuedConnection);
   }
 
   return true;
 }
 
+auto Lv2Wrapper::in_main_thread() const -> bool {
+  return QThread::currentThread() == main_thread.thread();
+}
+
+void Lv2Wrapper::close_ui_of_instance() {
+  // The native window uses the instance. It is closed now and opened again by create_instance.
+
+  if (native_ui.has_ui()) {
+    reopen_ui = true;
+
+    native_ui.close();
+  }
+}
+
 void Lv2Wrapper::destroy_instance_locked() {
+  close_ui_of_instance();
+
   std::scoped_lock<std::mutex> lock(instance_mutex);
 
   destroy_instance();
@@ -362,14 +400,6 @@ void Lv2Wrapper::destroy_instance() {
     instance_active = false;
 
     return;
-  }
-
-  // The native window uses the instance. It is closed now and opened again
-  // by create_instance.
-  if (native_ui.has_ui()) {
-    native_ui.close();
-
-    reopen_ui = true;
   }
 
   LilvInstance* old_instance = nullptr;
@@ -639,13 +669,17 @@ auto Lv2Wrapper::map_urid(const std::string& uri) -> LV2_URID {
 }
 
 void Lv2Wrapper::load_ui() {
-  /**
-   * The window keeps a pointer to the instance, and opening it takes a while.
-   * Until it is open destroy_instance does not know that it has to be closed.
-   * So the instance can not be destroyed in the meantime.
-   */
+  {
+    // From here on whoever wants to replace the instance knows that there is a window, although it is not open yet
 
-  std::scoped_lock<std::mutex> lock(instance_mutex);
+    const std::scoped_lock<std::mutex> lock(instance_mutex);
+
+    if (instance == nullptr || native_ui.has_ui()) {
+      return;
+    }
+
+    native_ui.reserve();
+  }
 
   native_ui.load();
 }

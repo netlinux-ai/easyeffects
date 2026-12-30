@@ -553,7 +553,7 @@ def list_of_effects(t, name):
 
         bypass = lambda: s.get_property("equalizer#0", "bypass")
         for wanted in ("true", "false"):
-            ui.click("Toggle this effect", 0.7)  # the last one is that of the new effect
+            o.act(max((c for c in o.controls() if c["name"] == "Toggle this effect"), key=lambda c: c["box"][1]))
             wait_for(f"bypass to be {wanted}", lambda: bypass() == wanted, 5)
         row = next(c for c in o.controls() if c["role"] == "list item" and c["box"][1] > 300)
         x, y, w, h = row["box"]
@@ -562,7 +562,7 @@ def list_of_effects(t, name):
         s.run("xdotool", "key", "ctrl+a", "type", "--delay", "40", "My tone")
         s.run("xdotool", "key", "Return", "sleep", "1")
         wait_for("the new name", lambda: "My tone" in ui.names(), 5)
-        ui.click("Remove this effect", 1)
+        o.act(max((c for c in o.controls() if c["name"] == "Remove this effect"), key=lambda c: c["box"][1]))
         wait_for("the effect to be removed", lambda: plugins() == "filter#0", 6)
         s.check_log()
         s.stop()
@@ -655,7 +655,8 @@ def every_native_window(t, name):
         if not effects:
             raise Skip("the source code is not here")
         begin(s, {**{e: [(f"{e}#0", EFFECTS.get(e, {}))] for e in effects}, "none": []}, **{
-            **EFFECT_PAGE, "NativePluginWindow": {"showNativePluginUi": True}})
+            **EFFECT_PAGE, "NativePluginWindow": {"showNativePluginUi": True},
+            "Window": {**EFFECT_PAGE["Window"], "width": 1100, "height": 800}})
         ui = Interface(s)
         ours = ("", "Easy Effects", "Update notification")
         windows = lambda: [w for w in (s.run("xdotool", "getwindowname", i, check=False).stdout.strip() for i in s.run(

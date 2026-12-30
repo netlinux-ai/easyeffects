@@ -664,36 +664,34 @@ void PluginBase::showNativeUi() {
 
   native_ui_timer->start();
 
-  // using invokeMethod to force this code to run in the base class
-  // worker thread and avoid load in QML or main thread.
-
-  // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
-  QMetaObject::invokeMethod(
-      baseWorker,
-      [this] {
-        if (lv2_wrapper != nullptr && !lv2_wrapper->has_ui()) {
-          lv2_wrapper->load_ui();
-        }
-      },
-      Qt::QueuedConnection);
-
-  // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
+  after_worker([this] {
+    if (lv2_wrapper != nullptr && !lv2_wrapper->has_ui()) {
+      lv2_wrapper->load_ui();
+    }
+  });
 }
 
 void PluginBase::closeNativeUi() {
   native_ui_timer->stop();
 
+  after_worker([this] {
+    if (lv2_wrapper != nullptr) {
+      lv2_wrapper->native_ui_to_database();
+      lv2_wrapper->close_ui();
+    }
+  });
+}
+
+void PluginBase::after_worker(std::function<void()> action) {
+  /**
+   * The native windows are opened and closed in the main thread, because their toolkits do not work in another one. But
+   * first the worker thread has to finish what it is doing. It may be creating the instance that the window needs.
+   */
+
   // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
   QMetaObject::invokeMethod(
-      baseWorker,
-      [this] {
-        if (lv2_wrapper != nullptr) {
-          lv2_wrapper->native_ui_to_database();
-          lv2_wrapper->close_ui();
-        }
-      },
+      baseWorker, [this, action = std::move(action)] { QMetaObject::invokeMethod(this, action, Qt::QueuedConnection); },
       Qt::QueuedConnection);
-
   // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
 }
 

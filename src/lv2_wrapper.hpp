@@ -26,6 +26,7 @@
 #include <lv2/ui/ui.h>
 #include <lv2/urid/urid.h>
 #include <sys/types.h>
+#include <QObject>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -182,7 +183,19 @@ class Lv2Wrapper {
 
   bool instance_active = false;
 
-  bool reopen_ui = false;
+  std::atomic<bool> reopen_ui = false;
+
+  /**
+   * The toolkits of the native windows, like GTK, work only in the main thread. So the windows are opened and closed
+   * there, and without holding instance_mutex. While that happens the toolkit may run what is pending in the main loop,
+   * and part of it is ours.
+   */
+
+  QObject main_thread;
+
+  [[nodiscard]] auto in_main_thread() const -> bool;
+
+  void close_ui_of_instance();
 
   std::mutex instance_mutex;
 
