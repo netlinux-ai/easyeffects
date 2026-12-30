@@ -845,6 +845,7 @@ Kirigami.ScrollablePage {
 
                         contentItem: RowLayout {
                             Controls.CheckBox {
+                                Accessible.name: i18n("Enable band %1", listItemDelegate.index + 1) // qmllint disable
                                 readonly property string bandName: "band" + listItemDelegate.index + "Enable"
                                 Layout.alignment: Qt.AlignHCenter
                                 enabled: listItemDelegate.index > 0

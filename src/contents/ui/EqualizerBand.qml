@@ -46,6 +46,7 @@ Controls.ItemDelegate {
 
         Controls.Button {
             id: menuButton
+            Accessible.name: i18n("Options of band %1", delegate.index + 1) // qmllint disable
 
             Layout.alignment: Qt.AlignCenter
             icon.name: "emblem-system-symbolic"
@@ -83,6 +84,7 @@ Controls.ItemDelegate {
 
         Controls.Slider {
             id: gainSlider
+            Accessible.name: i18n("Gain of band %1", delegate.index + 1) // qmllint disable
 
             readonly property string bandName: `band${delegate.index}Gain`
             property real pageSteps: 10

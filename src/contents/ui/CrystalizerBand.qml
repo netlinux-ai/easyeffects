@@ -82,6 +82,7 @@ Controls.ItemDelegate {
 
         Controls.Button {
             id: menuButton
+            Accessible.name: i18n("Options of band %1", delegate.index + 1) // qmllint disable
 
             Layout.alignment: Qt.AlignCenter
             Layout.topMargin: Kirigami.Units.largeSpacing * 2
@@ -104,6 +105,7 @@ Controls.ItemDelegate {
 
         Controls.Slider {
             id: intensitySlider
+            Accessible.name: i18n("Intensity of band %1", delegate.index + 1) // qmllint disable
 
             property real pageSteps: 10
 

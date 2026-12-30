@@ -230,6 +230,11 @@ class Session:
         with os.fdopen(read) as f:
             number = f.readline().strip()
         check(number, "Xvfb did not start")
+        browser = self.root / "bin/xdg-open"
+        browser.parent.mkdir()
+        browser.write_text(f'#!/bin/sh\necho "$1" >> {self.root}/opened\n')
+        browser.chmod(0o755)
+        self.env["PATH"] = f"{browser.parent}:{self.env['PATH']}"
         self.env.update(DISPLAY=f":{number}", QT_QPA_PLATFORM="xcb", QT_LINUX_ACCESSIBILITY_ALWAYS_ON="1")
 
     def spawn(self, command, log, **kwargs):
@@ -322,8 +327,8 @@ class Session:
         folder.mkdir(parents=True, exist_ok=True)
         audio.write(folder / f"{name}.irs", samples, rate)
 
-    def start(self, wait=True):
-        self.app = self.spawn([*private_memory(), self.binary, "--debug"], "easyeffects")
+    def start(self, *options, wait=True):
+        self.app = self.spawn([*private_memory(), self.binary, *(options or ["--debug"])], "easyeffects")
         if wait:
             wait_for("the Easy Effects sink", self.ready, 30)
         return self.app
@@ -386,9 +391,16 @@ class Session:
         check(code == 0, f"Easy Effects returned {code} when quitting: {self.log_tail()}")
         self.check_log()
 
+    def opened(self):
+        """The addresses that were sent to the web browser. It is ours, and only writes them down."""
+        path = self.root / "opened"
+        return path.read_text() if path.exists() else ""
+
     def check_log(self):
-        found = FORBIDDEN.search(self.log())
-        check(not found, f"error in the log: {found and self.log()[found.start():found.end() + 200]}")
+        # The KDE libraries complain about themselves when a page closes
+        log = re.sub(r"(?m)^qrc:/qt/qml/org/kde/.*$", "", self.log())
+        found = FORBIDDEN.search(log)
+        check(not found, f"error in the log: {found and log[found.start():found.end() + 200]}")
         reports = list(self.artifacts.glob("asan*"))
         check(not reports, f"memory error, see {[str(r) for r in reports]}")
 

@@ -106,6 +106,7 @@ Kirigami.Dialog {
             }
 
             Controls.Button {
+                Accessible.name: i18n("Reset frequency") // qmllint disable
                 icon.name: "edit-reset-symbolic"
                 onClicked: bandMenu.bandDB.resetProperty(`band${bandMenu.index}Frequency`)
             }
@@ -129,6 +130,7 @@ Kirigami.Dialog {
             }
 
             Controls.Button {
+                Accessible.name: i18n("Reset gain") // qmllint disable
                 icon.name: "edit-reset-symbolic"
                 onClicked: bandMenu.bandDB.resetProperty(`band${bandMenu.index}Gain`)
             }
@@ -151,6 +153,7 @@ Kirigami.Dialog {
             }
 
             Controls.Button {
+                Accessible.name: i18n("Reset quality") // qmllint disable
                 icon.name: "edit-reset-symbolic"
                 onClicked: bandMenu.bandDB.resetProperty(`band${bandMenu.index}Q`)
             }
@@ -175,6 +178,7 @@ Kirigami.Dialog {
             }
 
             Controls.Button {
+                Accessible.name: i18n("Reset width") // qmllint disable
                 icon.name: "edit-reset-symbolic"
                 onClicked: bandMenu.bandDB.resetProperty(`band${bandMenu.index}Width`)
             }

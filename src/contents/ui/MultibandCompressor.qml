@@ -531,6 +531,7 @@ Kirigami.ScrollablePage {
                     }
 
                     EeSpinBox {
+                        Accessible.name: i18n("High-pass frequency") // qmllint disable
                         spinboxLayoutFillWidth: true
                         from: multibandCompressorPage.pluginDB.getMinValue(multibandCompressorPage.bandId + "SidechainLowcutFrequency")
                         to: multibandCompressorPage.pluginDB.getMaxValue(multibandCompressorPage.bandId + "SidechainLowcutFrequency")
@@ -556,6 +557,7 @@ Kirigami.ScrollablePage {
                     }
 
                     EeSpinBox {
+                        Accessible.name: i18n("Low-pass frequency") // qmllint disable
                         spinboxLayoutFillWidth: true
                         from: multibandCompressorPage.pluginDB.getMinValue(multibandCompressorPage.bandId + "SidechainHighcutFrequency")
                         to: multibandCompressorPage.pluginDB.getMaxValue(multibandCompressorPage.bandId + "SidechainHighcutFrequency")
@@ -969,6 +971,7 @@ Kirigami.ScrollablePage {
 
                         contentItem: RowLayout {
                             Controls.CheckBox {
+                                Accessible.name: i18n("Enable band %1", listItemDelegate.index + 1) // qmllint disable
                                 readonly property string bandName: "band" + listItemDelegate.index + "Enable"
                                 Layout.alignment: Qt.AlignHCenter
                                 enabled: listItemDelegate.index > 0

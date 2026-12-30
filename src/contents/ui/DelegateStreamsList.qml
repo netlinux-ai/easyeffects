@@ -142,6 +142,7 @@ Kirigami.AbstractCard {
 
                 Controls.Button {
                     id: muteButton
+                    Accessible.name: i18n("Mute") // qmllint disable
 
                     icon.name: checked ? "audio-volume-muted-symbolic" : "audio-volume-high-symbolic"
                     checkable: true
@@ -154,6 +155,7 @@ Kirigami.AbstractCard {
 
                 Controls.Slider {
                     id: volumeSlider
+                    Accessible.name: i18n("Volume") // qmllint disable
 
                     function prepareVolumeValue(normalizedValue: real): real {
                         const v = DbMain.useCubicVolumes === false ? normalizedValue : Math.cbrt(normalizedValue);

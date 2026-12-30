@@ -19,7 +19,7 @@ from interface_handlers import inventory  # noqa: E402
 ROOT = Path(__file__).parents[2]
 CATEGORIES = {
     "Sound": "passthrough known* designs_match* order repeated_effect source_rate* bad_samples* continuous* sidechain.* "
-             "echo_canceller.* impulse* sofa_impulse speech_processor_overload autogain* old_sound* same_sound* second_player "
+             "echo_canceller.* impulse* sofa_impulse speech_processor_overload autogain* level_meter old_sound* same_sound* second_player "
              "channels_together* late_channel* small_blocks* video_clock record_our_sink* noise_models* test_signals*",
     "Changes while playing": "reorder* bypass_while* random_changes* remove_in_use* clock_changes* quick_changes* noise_remover* "
                              "sidechain_* pause_and_resume* fft_planner* every_control*",
@@ -27,10 +27,10 @@ CATEGORIES = {
                                 "one_device* both_channels* chosen_destination* exclude* blocklist enabled_streams* other_streams*",
     "Microphone": "input_* audio_sharing microphone_* real_microphone* echo_canceller_output*",
     "Presets and files": "autoload* broken_presets* manage_* rename_* read_only* deleted_folder* import_* right_preset* "
-                         "remembered* preset_added* community* old_version* equalizer_*",
-    "Window": "pages effect_pages* operate_* shortcuts main_menu pipewire_page every_saved* window_* native_windows* themes* "
+                         "remembered* preset_added* community* old_version* equalizer_* export_presets",
+    "Window": "pages effect_pages* operate_* shortcuts global_shortcuts tray_icon main_menu pipewire_page every_saved* window_* native_windows* themes* "
               "lists_change* hearing_test*",
-    "Commands": "local_server* command_line* second_instance without_display*",
+    "Commands": "start_options local_server* command_line* second_instance without_display*",
     "Start, end and recovery": "start_* settings_survive* pipewire_restart* session_manager* ready_quickly* restart_after*",
     "Long and heavy use": "memory* audio_thread* start_repeatedly",
     "The tests themselves": "self_check*",

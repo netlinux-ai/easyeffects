@@ -3,6 +3,7 @@
 import contextlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -11,18 +12,20 @@ from pathlib import Path
 import numpy as np
 
 import audio
-from actions import EFFECT_PAGE
+from actions import EFFECT_PAGE, write_path
 from scenarios import EFFECTS, SOURCE, Interface, begin, test
-from session import Failure, check, wait_for
+from session import Failure, Skip, check, wait_for
 
 MARK = "INTERFACE-HANDLER"  # see interface_handlers.py. Only the builds for coverage have it
 CHOICES = ("check box", "radio button")
 BUTTONS = ("button", "push button", "toggle button", "push button menu", "menu item")
 # They end the application, open another program or a window for files, or remove what is being tested.
 # All of them have a test of their own.
-LEAVE = re.compile(r"Quit|Close|Remove|Delete|Show native window|Import|Export|Usage guide|About|Add effect|Presets|"
-                   r"Share audio|Effects|Output|Input|Players|Recorders|Toggle this effect|Hearing test|Impulses|Combine|"
-                   r"Maximize|Minimize|Copy")
+LEAVE = re.compile(r"Quit|Close|(Remove|Delete|Import|Export|About|Add|Copy)\\b.*|Show native window|Usage guide|Presets|"
+                   r"Share audio|Effects|Output|Input|Players|Recorders|Toggle this effect|Hearing test|Impulses|Combine")
+
+# There is nothing else to choose until the user imports a noise model, that has a test of its own
+EXPECTED = ("Use the Standard model",)
 
 
 class Operator:
@@ -33,6 +36,7 @@ class Operator:
         s.processes.append(self.program)
         self.done, self.silent, self.worked = set(), [], 0
         self.position = 0
+        self.back = lambda: None  # to show again what a key may have closed
         self.saved = self.settings()
 
     def controls(self):
@@ -41,7 +45,11 @@ class Operator:
         found = json.loads(self.program.stdout.readline())
         # A spin box is inside of another control that has its name. The same with the combo boxes
         inner = {c["path"].rsplit("/", 1)[0] for c in found if c["role"] in ("spin button", "combo box")}
-        return [c for c in found if c["path"] not in inner]
+        found = [c for c in found if c["path"] not in inner]
+        # The switch inside of a line that has the name
+        lines = [c["box"] for c in found if c["role"] in CHOICES and c["name"]]
+        inside = lambda a, b: b[0] <= a[0] and b[1] <= a[1] and a[0] + a[2] <= b[0] + b[2] and a[1] + a[3] <= b[1] + b[3]
+        return [c for c in found if c["role"] not in CHOICES or c["name"] or not any(inside(c["box"], b) for b in lines)]
 
     def key(self, c):
         name = "" if c["role"] in ("combo box", "spin button") else c["name"]
@@ -50,7 +58,7 @@ class Operator:
     def settings(self):
         """All the settings of the application, as it saves them."""
         found = {}
-        for p in (self.s.root / "config/easyeffects/db").glob("*rc"):
+        for p in (self.s.root / "config").rglob("*rc"):
             group = ""
             for line in p.read_text(errors="replace").splitlines():
                 if line.startswith("["):
@@ -96,7 +104,7 @@ class Operator:
         self.mouse(x + w / 2, y + h / 2)
 
         def choices():
-            return [i for i in self.controls() if i["role"] == "list item" and self.key(i) not in before]
+            return [i for i in self.controls() if i["role"] in ("list item", *BUTTONS) and self.key(i) not in before]
 
         try:
             found = wait_for(f"the choices of {c['around']!r}", choices, 3)
@@ -116,15 +124,17 @@ class Operator:
         else:
             self.mouse(x + w / 2, y + h / 2)
 
-    def operate(self, c):
-        """Returns the settings that changed."""
+    def operate(self, c, before=None):
+        """Returns the settings that changed. An action without a setting has to change what the window shows."""
         self.act(c)
         changed = self.changes(1.7)
         if not changed and c["role"] == "spin button":  # it was already at the end
             x, y, w, h = c["box"]
             self.mouse(x + w - 12, y + h * 0.75)
             changed = self.changes(1.7)
-        self.t.operated(self.handlers(), changed)
+        answered = self.handlers()
+        seen = changed or not answered or before is None or {self.key(x) for x in self.controls()} == before
+        self.t.operated(answered, changed if seen else ["(window)"])
         self.s.check_alive()
         self.worked += bool(changed)
         if not changed and c["role"] in ("spin button", "combo box", *CHOICES):
@@ -140,13 +150,17 @@ class Operator:
                 continue
             if k in self.done or not c["enabled"] or (only is not None and k not in only) or c["role"] in ("page tab",):
                 continue
-            if c["role"] in BUTTONS + CHOICES + ("list item",) and LEAVE.search(c["name"] or c["around"]):
+            if c["role"] in BUTTONS + CHOICES + ("list item",) and LEAVE.fullmatch(c["name"] or c["around"]):
                 continue
             if c["role"] in ("text", "entry"):
                 continue
             self.done.add(k)
+            # What was operated before may have moved, hidden or disabled it
+            c = next((x for x in self.controls() if self.key(x) == k and x["enabled"]), None)
+            if c is None:
+                continue
             before = {self.key(x) for x in self.controls()} if c["role"] not in ("spin button", "slider") else None
-            changed = self.operate(c)
+            changed = self.operate(c, before)
             if before is None:
                 continue
             new = {self.key(x) for x in self.controls()} - before - self.done
@@ -158,8 +172,10 @@ class Operator:
             elif new and c["role"] in BUTTONS:
                 self.press("Escape")
                 time.sleep(0.4)
+                self.back()
 
     def finish(self, least):
+        self.silent = [x for x in self.silent if not any(e in x for e in EXPECTED)]
         self.t.note(f"{self.worked} controls changed a setting")
         check(not self.silent, f"these controls changed nothing: {', '.join(self.silent)}")
         check(self.worked >= least, f"only {self.worked} controls changed something")
@@ -176,9 +192,11 @@ def operate_effect(t, name):
     """The mouse operates every control of the page of an effect. Each one has to change its setting."""
     effect = name.split(".")[1]
     with t.session(screen="1500x3000") as s:
+        if effect == "rnnoise":  # another model to choose from
+            (s.root / "data/easyeffects/rnnoise").mkdir(parents=True)
+            (s.root / "data/easyeffects/rnnoise/mine.rnnn").write_text("not checked here")
         begin(s, {"p": [(f"{effect}#0", EFFECTS.get(effect, {}))]}, load="p", **page(effect))
         if s.missing_plugin():
-            from session import Skip
             raise Skip("the plugin is not installed")
         time.sleep(2)
         o = Operator(t, s)
@@ -204,10 +222,25 @@ def operate_preferences(t, name):
         ui = Interface(s)
         ui.click("More Actions", first=True)
         ui.click("Preferences", 2.5)
+        # They are in a window of their own, that is not high enough for all of them
+        for w in s.run("xdotool", "search", "--onlyvisible", "--name", ".").stdout.split():
+            if s.run("xdotool", "getwindowname", w).stdout.strip() != "Easy Effects":
+                s.run("xdotool", "windowsize", w, "1000", "2900", check=False)
+        time.sleep(1)
+        chosen = PREFERENCES[name.split(".")[1]]
+        ui.click("Audio" if chosen != "Audio" else "Style", 1.5)
         before = {o.key(c) for c in o.controls()}
-        ui.click(PREFERENCES[name.split(".")[1]], 1.5)
+        ui.click(chosen, 1.5)
         o.changes(1.5)
         o.handlers()
+
+        def back():
+            if not any(c["name"] == "Database" for c in o.controls()):
+                ui.click("More Actions", first=True)
+                ui.click("Preferences", 2)
+            ui.click(chosen, 0.7)
+
+        o.back = back
         o.everything(1, {o.key(c) for c in o.controls()} - before)
         o.finish(1)
         s.stop()
@@ -226,7 +259,8 @@ def operate_streams(t, name):
         o = Operator(t, s)
 
         def volume():
-            node = next(n for n in s.graph().nodes.values() if n["info"]["props"].get("node.name") == app)
+            objects = json.loads(s.run("pw-dump").stdout)
+            node = next(n for n in objects if (n.get("info", {}).get("props") or {}).get("node.name") == app)
             p = next(x for x in node["info"]["params"]["Props"] if "channelVolumes" in x)
             return p["mute"], round(p["channelVolumes"][0], 3)
 
@@ -279,6 +313,9 @@ def shortcuts(t, name):
     """The keys of the window do what the list of shortcuts says."""
     with t.session() as s:
         begin(s, **{**page(""), "EffectsPipelines": {"enableInputPipeline": True}})
+        if shutil.which("openbox") is None:
+            raise Skip("there is no window manager for the full screen")
+        s.spawn(["openbox", "--sm-disable"], "openbox")
         o = Operator(t, s)
         visible = lambda: bool(s.run("xdotool", "search", "--onlyvisible", "--name", "Easy Effects", check=False).stdout)
         wait_for("the window", visible)
@@ -292,11 +329,15 @@ def shortcuts(t, name):
                 changed = o.changes(2.5)
                 check(changed == [setting], f"{keys} changed {changed}")
                 t.operated(o.handlers(), changed)
+        # xdotool adds Alt to these keys when they are given by their name
+        f1, f11 = "67", "95"
+        o.press(f1)
+        wait_for("the guide in the browser", lambda: "easyeffects" in s.opened(), 5)
         size = lambda: s.run("sh", "-c", "xdotool search --onlyvisible --name 'Easy Effects' getwindowgeometry").stdout
         normal = size()
-        o.press("F11")
+        o.press(f11)
         wait_for("the full screen", lambda: size() != normal, 4)
-        o.press("F11")
+        o.press(f11)
         wait_for("the normal window", lambda: size() == normal, 4)
         o.press("ctrl+w")
         wait_for("the window to close", lambda: not visible(), 4)
@@ -305,31 +346,28 @@ def shortcuts(t, name):
         wait_for("the window", visible)
         time.sleep(1.5)
         o.mouse(550, 100)
-        s.expect_exit = 0
+        t.proves(*(f"Main: {k}" for k in ("F1", "F11", "Ctrl+B", "Ctrl+W", "Ctrl+Q", "Ctrl+Shift+I", "Ctrl+Shift+O")))
         o.press("ctrl+q")
         wait_for("the end of the application", lambda: s.app.poll() is not None, 8)
 
 
 @test(modes=("single",), gui=True)
 def main_menu(t, name):
-    """The main menu resets the settings after asking, shows the other windows and quits."""
+    """The main menu resets the settings after asking, shows the guide, the shortcuts and who made it, and quits."""
     with t.session(screen="1500x1500") as s:
         begin(s, **page(""))
         s.send("global_bypass:1\n")
         ui, bypass = Interface(s), lambda: s.ask("get_global_bypass\n")
 
-        def choose(text):
+        def choose(text, wait=1.5):
             ui.click("More Actions", first=True)
-            ui.click(text, 1.5)
+            ui.click(text, wait)
 
-        for text, inside in (("Shortcuts", "Ctrl+B"), ("About", "Easy Effects")):
-            option = next(n for n in (ui.click("More Actions", first=True), *ui.names())[1:] if n.startswith(text))
-            ui.click(option, 1.5)
-            names = ui.names()
-            check(any(inside.lower() in n.lower().replace(" ", "") or inside in n for n in names),
-                  f"{text} does not show {inside}: {names}")
-            s.run("xdotool", "key", "Escape")
-            time.sleep(1)
+        choose("Shortcuts")
+        check("Toggle global bypass" in ui.names(), f"the shortcuts are not shown: {ui.names()}")
+        s.run("xdotool", "key", "Escape", "sleep", "1")
+        choose("Usage guide")
+        wait_for("the guide in the browser", lambda: "easyeffects" in s.opened(), 5)
         check(bypass() == "1", "the effects are not off")
         choose("Reset")
         ui.click("Cancel", 1)
@@ -337,5 +375,137 @@ def main_menu(t, name):
         choose("Reset")
         ui.click("OK", 1)
         wait_for("the settings to be reset", lambda: bypass() == "2", 5)
-        choose("Quit")
+        choose("About Easy Effects", 2)
+        check(any(n.startswith("Easy Effects 8") for n in ui.names()), f"the version is not shown: {ui.names()}")
+        s.command("--hide-window")
+        s.command()
+        time.sleep(2)
+        choose("Quit", 0)
         wait_for("the end of the application", lambda: s.app.poll() is not None, 8)
+        t.proves(*(f"Main: {x}" for x in ("Shortcuts", "Usage guide", "Reset", "Reset Settings?", "About Easy Effects", "Quit")))
+
+
+class Desktop:
+    """A desktop with a tray and shortcuts that work in every window, see desktop.py."""
+
+    def __init__(self, s):
+        try:
+            import dbus  # noqa: F401
+        except ImportError:
+            raise Skip("python3-dbus is not installed") from None
+        self.program = subprocess.Popen([sys.executable, str(Path(__file__).parent / "desktop.py")], env=s.env,
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=open(s.artifacts / "desktop.log", "w"), text=True)
+        s.processes.append(self.program)
+        check(self.program.stdout.readline().strip() == '"ready"', "the desktop did not start")
+
+    def ask(self, line):
+        self.program.stdin.write(line + "\n")
+        self.program.stdin.flush()
+        return json.loads(self.program.stdout.readline() or "null")
+
+
+@test(modes=("single",), gui=True)
+def global_shortcuts(t, name):
+    """The shortcuts of the desktop work, also without a window."""
+    with t.session() as s:
+        d = Desktop(s)
+        begin(s, Window={"xdgGlobalShortcuts": True}, EffectsPipelines={"enableInputPipeline": True})
+        wait_for("the shortcuts", lambda: len(d.ask("shortcuts")) == 3)
+        s.command("--hide-window")
+        for shortcut, question in (("global bypass", "global_bypass"), ("microphone monitoring", "microphone_monitoring"),
+                                   ("audio sharing", "audio_sharing")):
+            check(shortcut in d.ask("shortcuts"), f"there is no shortcut for {shortcut}")
+            state = lambda: s.ask(f"get_{question}\n")
+            for wanted in ("1", "2"):
+                d.ask(f"press {shortcut}")
+                wait_for(f"{shortcut} to be {wanted}", lambda: state() == wanted, 5)
+        s.stop()
+
+
+@test(modes=("single",), gui=True)
+def tray_icon(t, name):
+    """The icon of the tray shows and hides the window, and its menu loads presets, turns the effects off and quits."""
+    with t.session() as s:
+        d = Desktop(s)
+        begin(s, {"one": [], "two": []}, Window={"showTrayIcon": True})
+        for p in ("one", "two"):
+            s.load_preset(p)
+        visible = lambda: bool(s.run("xdotool", "search", "--onlyvisible", "--name", "Easy Effects", check=False).stdout)
+        wait_for("the icon", lambda: d.ask("tray"))
+        wait_for("the window", visible)
+        for shown in (False, True):
+            d.ask("activate")
+            wait_for(f"the window to be {'shown' if shown else 'hidden'}", lambda: visible() == shown, 5)
+        tray = wait_for("the presets in the menu", lambda: (x := d.ask("tray")) and "one" in x["menu"] and x, 5)
+        for text in ("one", "two", "speakers", "Active", "Shortcuts", "Manual", "Quit"):
+            check(text in tray["menu"], f"{text} is not in the menu: {tray}")
+        check(tray["menu"]["Active"] == 1 and "off" not in tray["icon"], f"the effects are not on: {tray}")
+        check(d.ask("choose one"), "the preset can not be chosen")
+        wait_for("the preset", lambda: s.ask("get_last_loaded_preset:output\n") == "one", 5)
+        d.ask("choose Active")
+        wait_for("the effects to be off", lambda: s.ask("get_global_bypass\n") == "1", 5)
+        wait_for("the other icon", lambda: "off" in d.ask("tray")["icon"], 5)
+        d.ask("choose Active")
+        wait_for("the effects to be on", lambda: s.ask("get_global_bypass\n") == "2", 5)
+        t.proves("TrayIcon.tray", "TrayIcon: Quit", "TrayIcon: Active", "TrayIcon.instantiatorOutputPresets", "TrayIcon: Manual")
+        d.ask("choose Manual")
+        wait_for("the guide in the browser", lambda: "easyeffects" in s.opened(), 5)
+        d.ask("choose Quit")
+        wait_for("the end of the application", lambda: s.app.poll() is not None, 8)
+
+
+@test(modes=("single",), gui=True)
+def export_presets(t, name):
+    """In the window all the presets are copied to another folder."""
+    with t.session() as s:
+        begin(s, {"one": [("equalizer#0", EFFECTS["equalizer"])], "two": []}, load="one", Window={"visiblePage": "outputPage"},
+              Presets={"visiblePresetSheetPage": "localPage"})
+        folder = s.root / "somewhere"
+        folder.mkdir()
+        ui = Interface(s)
+        ui.click("Presets", 2)
+        ui.click("Export presets", 1.5)
+        write_path(s, folder)
+        ours = s.root / "data/easyeffects/output"
+        copies = wait_for("the copies", lambda: len(x := sorted(folder.rglob("*.json"))) == 2 and x, 8)
+        for c in copies:
+            check(c.read_bytes() == (ours / c.name).read_bytes(), f"{c.name} is different")
+        t.proves("PresetsLocalPage: Export presets", "PresetsLocalPage.fileDialogExport")
+        s.stop()
+
+
+@test(modes=("single",), gui=True)
+def level_meter(t, name):
+    """The Level Meter shows the loudness of the sound, and does not change it."""
+    with t.session(screen="1500x3000") as s:
+        begin(s, {"p": [("level_meter#0", {})]}, load="p", **page(""))
+        tone = audio.stereo(audio.tone(1000, 25, -20))
+        with s.record("speakers") as r:
+            s.play(tone)
+            time.sleep(8)
+            names = Interface(s).names()
+        numbers = [float(x) for n in names for x in re.findall(r"(-\d+(?:\.\d+)?)(?=\D|$)", re.sub("<[^>]*>", " ", n))]
+        near = [x for x in numbers if abs(x + 20) <= 0.6]
+        t.note(f"{len(near)} values near -20: {names[-40:]}" if len(near) < 5 else f"{len(near)} values near -20")
+        # Both peaks of two channels, and the momentary, short and integrated loudness
+        check(len(near) >= 5, f"it does not show -20 where it should: {names}")
+        level = audio.peak_db(audio.middle(r.samples))
+        check(abs(level + 20) < 0.1, f"the sound changed: {level:.1f} dB")
+        s.stop()
+
+
+@test(modes=("single",))
+def start_options(t, name):
+    """The options that change how it starts: a reset of the settings, more messages and the service mode."""
+    with t.session() as s:
+        begin(s, {"p": []}, load="p", Window={"enableServiceMode": False})
+        s.command("--bypass", "1")
+        s.stop()
+        s.start("--debug", "--service-mode")
+        check(s.ask("get_global_bypass\n") == "1", "the state was lost")
+        s.stop()
+        check("enableServiceMode=false" not in s.read_settings(), "the service mode was not turned on")
+        s.start("--reset")
+        wait_for("the settings to be reset", lambda: s.ask("get_global_bypass\n") == "2", 5)
+        s.stop()

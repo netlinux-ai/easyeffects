@@ -67,6 +67,7 @@ Kirigami.ScrollablePage {
 
             Controls.Slider {
                 id: blend
+                Accessible.name: i18n("Blend harmonics") // qmllint disable
 
                 Layout.alignment: Qt.AlignHCenter
                 Layout.fillWidth: true

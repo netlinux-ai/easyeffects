@@ -58,6 +58,7 @@ Kirigami.ScrollablePage {
 
         Controls.Slider {
             id: bitReduction
+            Accessible.name: i18n("Bit reduction") // qmllint disable
 
             Layout.alignment: Qt.AlignHCenter
             Layout.maximumWidth: 2 * cardLayout.maximumColumnWidth

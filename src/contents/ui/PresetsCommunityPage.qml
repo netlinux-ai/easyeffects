@@ -73,6 +73,7 @@ ColumnLayout {
         }
 
         Controls.Button {
+            Accessible.name: i18nc("Update data", "Refresh") // qmllint disable
             Layout.alignment: Qt.AlignCenter
             Layout.margins: Kirigami.Units.smallSpacing
             Controls.ToolTip.text: i18nc("Update data", "Refresh") // qmllint disable

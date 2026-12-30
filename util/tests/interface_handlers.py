@@ -113,12 +113,16 @@ def handlers(path):
         for a, b, c, _ in sorted((o for o in objects if opened < o[0] and o[2] < end), reverse=True):
             own = own[:a - opened - 1] + " " * (c + 1 - a) + own[c - opened:]
         value = lambda name: (re.search(r"(?m)^\s*%s\s*:\s*(.*)" % re.escape(name), own) or [None, ""])[1].strip()
-        label = next((s[1] for x in ("label", "text", "title", "Controls.ToolTip.text", "tooltip", "placeholderText",
-                                    "Accessible.name", "displayHint")
-                      if (s := re.search(r"i18n\w*\((?:\"(?:[^\"\\]|\\.)*\",\s*)??\"((?:[^\"\\]|\\.)*)\"\s*[,)]", value(x)))), "")
+        # i18nc has an explanation for the translators before the text
+        texts = lambda name: re.search(r'i18n(c?)\w*\("((?:[^"\\]|\\.)*)"(?:,\s*"((?:[^"\\]|\\.)*)")?', value(name))
+        label = next((s[3] if s[1] else s[2] for x in ("label", "text", "title", "Controls.ToolTip.text", "tooltip",
+                                                       "placeholderText", "Accessible.name") if (s := texts(x))), "")
+        if kind == "Shortcut":
+            label = re.search(r'"(.*?)"', own + '""')[1]
+        ids = [re.match(r"\s*id:\s*(\w+)", text[o[1] + 1:]) for o in sorted(around, reverse=True)[:2]]
         writes = sorted(set(re.findall(r"\b(\w*(?:DB|Db\w*))\.(\w+)\s*=[^=]", body)))
         found.append({"id": f"{path.name}:{code.count(chr(10), 0, m.start()) + 1}", "file": path.stem, "kind": kind,
-                      "handler": m[1], "object": value("id"), "label": label,
+                      "handler": m[1], "object": value("id") or next((i[1] for i in ids if i), ""), "label": label,
                       "writes": [w[1] for w in writes], "indirect": bool(re.search(r"(DB|Db\w*)\[", body)),
                       "shows": value("value") or value("isChecked") or value("checked") or value("currentIndex"),
                       "_first": first, "_last": last, "_block": bool(block)})

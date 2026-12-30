@@ -145,6 +145,7 @@ ColumnLayout {
         }
 
         Controls.Button {
+            Accessible.name: i18n("Export presets") // qmllint disable
             Layout.alignment: Qt.AlignCenter
             Layout.rowSpan: 2
             Layout.margins: Kirigami.Units.smallSpacing

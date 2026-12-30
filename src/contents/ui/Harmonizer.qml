@@ -38,6 +38,7 @@ Kirigami.ScrollablePage {
                 title: i18n("Harmony") // qmllint disable
 
                 Controls.ComboBox {
+                    Accessible.name: i18n("Note") // qmllint disable
                     Layout.fillWidth: true
                     textRole: "text"
                     model: [
@@ -83,6 +84,7 @@ Kirigami.ScrollablePage {
                 }
 
                 Controls.ComboBox {
+                    Accessible.name: i18n("Chord") // qmllint disable
                     Layout.fillWidth: true
                     textRole: "text"
                     model: [

@@ -775,6 +775,7 @@ Kirigami.Page {
 
                             Controls.ToolButton {
                                 id: inputMonitoringArrowButton
+                                Accessible.name: i18n("Set input monitoring volume") // qmllint disable
 
                                 display: Controls.ToolButton.IconOnly
                                 icon.name: checked ? "arrow-down-symbolic" : "arrow-up-symbolic"
@@ -820,6 +821,7 @@ Kirigami.Page {
 
                                     Controls.Slider {
                                         id: volumeSlider
+                                        Accessible.name: i18n("Input monitoring volume") // qmllint disable
 
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: Kirigami.Units.gridUnit * 12

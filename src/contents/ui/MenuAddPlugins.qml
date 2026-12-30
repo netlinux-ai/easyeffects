@@ -84,6 +84,7 @@ Kirigami.Dialog {
 
                 Controls.Button {
                     id: button
+                    Accessible.name: i18n("Add %1", listItemDelegate.translatedName) // qmllint disable
 
                     icon.name: "list-add"
                     down: listItemDelegate.ListView.isCurrentItem

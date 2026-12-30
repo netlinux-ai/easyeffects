@@ -426,6 +426,7 @@ Kirigami.ScrollablePage {
 
                     EeSpinBox {
                         id: hpfFrequency
+                        Accessible.name: i18n("High-pass frequency") // qmllint disable
 
                         verticalPadding: Kirigami.Units.largeSpacing
                         labelAbove: true
@@ -444,6 +445,7 @@ Kirigami.ScrollablePage {
 
                     EeSpinBox {
                         id: lpfFrequency
+                        Accessible.name: i18n("Low-pass frequency") // qmllint disable
 
                         Layout.column: 1
                         Layout.row: 3

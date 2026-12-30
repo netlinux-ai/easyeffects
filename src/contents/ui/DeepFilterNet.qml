@@ -86,6 +86,7 @@ Kirigami.ScrollablePage {
 
             Controls.ComboBox {
                 id: modelCombo
+                Accessible.name: i18n("Model") // qmllint disable
 
                 currentIndex: deepfilternetPage.pluginDB.model
                 model: deepfilternetPage.pluginDB.modelLabels
@@ -128,6 +129,7 @@ Kirigami.ScrollablePage {
 
             Controls.Slider {
                 id: attenuationLimit
+                Accessible.name: i18n("Attenuation limit") // qmllint disable
 
                 Layout.alignment: Qt.AlignHCenter
                 Layout.fillWidth: true

@@ -3,12 +3,12 @@
  "Effects": {
   "autogain": ["autogain_references", "autogain_reset"], "autotune": ["~designs_match.autotune"],
   "bass_enhancer": ["~designs_match.bass_enhancer"], "bass_loudness": ["~designs_match.bass_loudness"],
-  "compressor": ["known.compressor"], "convolver": ["impulse.*"], "crossfeed": ["~designs_match.crossfeed"],
+  "compressor": ["~designs_match.compressor"], "convolver": ["impulse.*"], "crossfeed": ["~designs_match.crossfeed"],
   "crosstalk_canceller": ["~designs_match.crosstalk_canceller"], "crusher": ["~designs_match.crusher"],
   "crystalizer": ["~designs_match.crystalizer"], "deepfilternet": ["noise_remover*"], "deesser": ["~designs_match.deesser"],
   "delay": ["known.delay"], "echo_canceller": ["echo_canceller.*"], "equalizer": ["known.equalizer"],
   "exciter": ["~designs_match.exciter"], "expander": ["~designs_match.expander"], "filter": ["known.filter"],
-  "gate": ["known.gate"], "harmonizer": [], "level_meter": [], "limiter": ["known.limiter"],
+  "gate": ["known.gate"], "harmonizer": [], "level_meter": ["level_meter"], "limiter": ["known.limiter"],
   "loudness": ["~designs_match.loudness"], "maximizer": ["~designs_match.maximizer"],
   "midside_equalizer": ["~designs_match.midside_equalizer"], "multiband_compressor": ["~designs_match.multiband_compressor"],
   "multiband_gate": ["~designs_match.multiband_gate"], "multiband_limiter": ["~designs_match.multiband_limiter"],
@@ -22,16 +22,16 @@
   "all of them off and on": ["bypass_while_playing"], "one single node": ["designs_match.*"]
  },
  "Commands": {
-  "--quit": ["start_and_quit"], "--reset": [], "--hide-window": ["window_and_commands"], "--bypass": ["command_line"],
-  "--bypass-toggle": ["command_line"], "--audio-sharing": ["audio_sharing"], "--audio-sharing-toggle": [],
-  "--microphone-monitoring": ["microphone_monitoring"], "--microphone-monitoring-toggle": [],
+  "--quit": ["start_and_quit"], "--reset": ["start_options"], "--hide-window": ["window_and_commands"], "--bypass": ["command_line"],
+  "--bypass-toggle": ["command_line"], "--audio-sharing": ["audio_sharing"], "--audio-sharing-toggle": ["command_line"],
+  "--microphone-monitoring": ["microphone_monitoring"], "--microphone-monitoring-toggle": ["command_line"],
   "--load-preset": ["command_line"], "--presets": ["command_line"], "--last-loaded-preset": ["command_line"],
-  "--last-loaded-presets": ["command_line"], "--service-mode": [], "--debug": [], "--version": ["without_display"],
+  "--last-loaded-presets": ["command_line"], "--service-mode": ["start_options"], "--debug": ["start_options"], "--version": ["without_display*"],
   "messages: properties": ["local_server"], "messages: presets": ["local_server"], "messages: window": ["window_and_commands"],
   "a second launch opens the window": ["second_instance"]
  },
  "Presets": {
-  "create, save, rename, load, delete": ["manage_presets"], "import": ["import_preset"], "export": [],
+  "create, save, rename, load, delete": ["manage_presets"], "import": ["import_preset"], "export": ["export_presets"],
   "a new file is noticed": ["preset_added_later"], "a damaged file is refused": ["broken_presets"],
   "the list of excluded applications": ["excluded_applications"], "presets of version 7": ["old_version"],
   "community presets": ["community_preset"], "impulses": ["manage_impulses", "rename_impulse"], "SOFA files": ["sofa_impulse"],
@@ -58,6 +58,6 @@
   "starts at login": ["start_at_login"], "starts after being killed": ["restart_after_kill"], "PipeWire restarts": ["pipewire_restart*"],
   "WirePlumber restarts": ["session_manager_restart*", "session_manager_answers*"], "the card sleeps": ["idle"],
   "the computer sleeps": {"machine": ["suspend_while_playing", "suspend_while_idle"]},
-  "global shortcuts of the desktop": [], "tray icon": []
+  "global shortcuts of the desktop": ["global_shortcuts"], "tray icon": ["tray_icon"]
  }
 }
