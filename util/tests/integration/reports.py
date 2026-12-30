@@ -1186,7 +1186,14 @@ def small_blocks(t, name):
             if direct := missing("speakers"):
                 unknown.append(f"{quantum}: {ours:.0f} ms, without us {direct:.0f}")
             elif again := missing(SINK):
-                lost.append(f"{quantum}: {ours:.0f} and {again:.0f} ms, without us nothing")
+                # The same way through us, with the effect doing no work
+                s.set_property(f"{effect}#0", "bypass", True)
+                idle = missing(SINK) + missing(SINK)
+                s.set_property(f"{effect}#0", "bypass", False)
+                if idle:
+                    unknown.append(f"{quantum}: {ours:.0f} and {again:.0f} ms, with the effect bypassed {idle:.0f}")
+                else:
+                    lost.append(f"{quantum}: {ours:.0f} and {again:.0f} ms, without the effect nothing")
         s.stop()
     check(not lost, f"sound was lost with blocks of {'; '.join(lost)}")
     if unknown:
