@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""List, click or write in the controls of the running application.
+"""List, click or write in the controls of the running application. With "serve" it answers each line with the controls.
 
 It is a separate program because the accessibility bus address is read from the
 environment when the library is loaded."""
 
+import json
 import subprocess
 import sys
 import time
@@ -35,7 +36,39 @@ def controls():
             pass
 
 
-if sys.argv[1] == "list":
+KINDS = {"spin button", "combo box", "check box", "button", "push button", "toggle button", "push button menu", "slider",
+         "list item", "radio button", "menu item", "text", "entry", "page tab"}
+
+
+def tree(node, path=(), named="", depth=0):
+    """The controls that can be used now: what they are, their name, where they are, and the name of what is around."""
+    if node is None or depth > 45:
+        return
+    try:
+        states, role, name = node.get_state_set(), node.get_role_name(), node.get_name() or ""
+        if depth > 2 and not states.contains(Atspi.StateType.SHOWING):
+            return
+        if role in KINDS:
+            b = Atspi.Component.get_extents(node, Atspi.CoordType.SCREEN)
+            if b.width > 0 and b.height > 0:
+                yield {"path": "/".join(map(str, path)), "role": role, "name": name, "around": named,
+                       "box": (b.x, b.y, b.width, b.height), "enabled": states.contains(Atspi.StateType.ENABLED),
+                       "checked": states.contains(Atspi.StateType.CHECKED)}
+        count = node.get_child_count()
+    except Exception:  # it was removed meanwhile
+        return
+    for i in range(count):
+        try:
+            child = node.get_child_at_index(i)
+        except Exception:
+            continue
+        yield from tree(child, (*path, i), name or named, depth + 1)
+
+
+if sys.argv[1] == "serve":
+    for _ in sys.stdin:
+        print(json.dumps(list(tree(Atspi.get_desktop(0)))), flush=True)
+elif sys.argv[1] == "list":
     print("\n".join(n for n, _ in controls()))
 elif sys.argv[2:3] != [""]:
     # "<name" and ">name" are what is at the left and right of the control, for those without a name

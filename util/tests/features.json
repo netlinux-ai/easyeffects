@@ -1,0 +1,63 @@
+{
+ "comment": "What Easy Effects does for the user, besides the controls of its window, that are found in the source code. Each line has the tests that check the RESULT of it. It counts only when all of them exist and pass. An empty list means that nothing tests it, and 'hardware' explains why it can not be tested here.",
+ "Effects": {
+  "autogain": ["autogain_references", "autogain_reset"], "autotune": ["~designs_match.autotune"],
+  "bass_enhancer": ["~designs_match.bass_enhancer"], "bass_loudness": ["~designs_match.bass_loudness"],
+  "compressor": ["known.compressor"], "convolver": ["impulse.*"], "crossfeed": ["~designs_match.crossfeed"],
+  "crosstalk_canceller": ["~designs_match.crosstalk_canceller"], "crusher": ["~designs_match.crusher"],
+  "crystalizer": ["~designs_match.crystalizer"], "deepfilternet": ["noise_remover*"], "deesser": ["~designs_match.deesser"],
+  "delay": ["known.delay"], "echo_canceller": ["echo_canceller.*"], "equalizer": ["known.equalizer"],
+  "exciter": ["~designs_match.exciter"], "expander": ["~designs_match.expander"], "filter": ["known.filter"],
+  "gate": ["known.gate"], "harmonizer": [], "level_meter": [], "limiter": ["known.limiter"],
+  "loudness": ["~designs_match.loudness"], "maximizer": ["~designs_match.maximizer"],
+  "midside_equalizer": ["~designs_match.midside_equalizer"], "multiband_compressor": ["~designs_match.multiband_compressor"],
+  "multiband_gate": ["~designs_match.multiband_gate"], "multiband_limiter": ["~designs_match.multiband_limiter"],
+  "pitch": ["known.pitch"], "reverb": ["~designs_match.reverb"], "rnnoise": ["noise_models*"],
+  "speex": ["speech_processor_overload"], "stereo_tools": ["~designs_match.stereo_tools"],
+  "voice_suppressor": ["~designs_match.voice_suppressor"]
+ },
+ "Order of the effects": {
+  "in series, in the chosen order": ["order"], "the same effect twice": ["repeated_effect"],
+  "changed while playing": ["reorder_while_playing"], "removed while playing": ["remove_in_use*"],
+  "all of them off and on": ["bypass_while_playing"], "one single node": ["designs_match.*"]
+ },
+ "Commands": {
+  "--quit": ["start_and_quit"], "--reset": [], "--hide-window": ["window_and_commands"], "--bypass": ["command_line"],
+  "--bypass-toggle": ["command_line"], "--audio-sharing": ["audio_sharing"], "--audio-sharing-toggle": [],
+  "--microphone-monitoring": ["microphone_monitoring"], "--microphone-monitoring-toggle": [],
+  "--load-preset": ["command_line"], "--presets": ["command_line"], "--last-loaded-preset": ["command_line"],
+  "--last-loaded-presets": ["command_line"], "--service-mode": [], "--debug": [], "--version": ["without_display"],
+  "messages: properties": ["local_server"], "messages: presets": ["local_server"], "messages: window": ["window_and_commands"],
+  "a second launch opens the window": ["second_instance"]
+ },
+ "Presets": {
+  "create, save, rename, load, delete": ["manage_presets"], "import": ["import_preset"], "export": [],
+  "a new file is noticed": ["preset_added_later"], "a damaged file is refused": ["broken_presets"],
+  "the list of excluded applications": ["excluded_applications"], "presets of version 7": ["old_version"],
+  "community presets": ["community_preset"], "impulses": ["manage_impulses", "rename_impulse"], "SOFA files": ["sofa_impulse"],
+  "noise models": ["import_noise_model"], "Equalizer APO files": ["equalizer_buttons", "equalizer_one_channel*"],
+  "one for each device": ["right_preset*", "manage_autoload"], "one for the headphones, another for the speakers": ["headphones.*"],
+  "remembered after a restart": ["remembered*"]
+ },
+ "Devices and applications": {
+  "follow the default device": ["default_device_changes"], "a chosen device": ["two_cards*"], "a device is unplugged": ["device_disappears"],
+  "a device arrives late": ["output_arrives*", "microphone_arrives*"], "the rate of the card": ["device_rate*"],
+  "applications with another rate": ["source_rate*"], "the block size changes": ["clock_changes_while_playing"],
+  "excluded applications": ["blocklist", "exclude_in_the_window.*"], "applications with a device of their own": ["chosen_destination*"],
+  "volume and mute of an application": ["operate_streams.*"], "video stays with the sound": ["video_clock"],
+  "native windows of the plugins": ["native_windows.*"], "Bluetooth": {"hardware": "a Bluetooth adapter and a headset"},
+  "the timing of a real sound card": {"hardware": "a real sound card and real-time priority"}
+ },
+ "Microphone": {
+  "effects on the microphone": ["input_sound"], "switched off": ["input_disabled", "input_switch"], "monitoring": ["microphone_monitoring"],
+  "sharing the sound of the computer": ["audio_sharing"], "echo canceller": ["echo_canceller.*", "echo_canceller_output_changes"],
+  "sidechains": ["sidechain.*"], "never the sound of the computer": ["microphone_leak*"]
+ },
+ "Start and end": {
+  "starts and quits": ["start_and_quit", "start_repeatedly"], "keeps the settings": ["settings_survive_restart"],
+  "starts at login": ["start_at_login"], "starts after being killed": ["restart_after_kill"], "PipeWire restarts": ["pipewire_restart*"],
+  "WirePlumber restarts": ["session_manager_restart*", "session_manager_answers*"], "the card sleeps": ["idle"],
+  "the computer sleeps": {"machine": ["suspend_while_playing", "suspend_while_idle"]},
+  "global shortcuts of the desktop": [], "tray icon": []
+ }
+}

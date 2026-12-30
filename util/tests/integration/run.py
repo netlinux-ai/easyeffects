@@ -5,6 +5,7 @@ import argparse
 import fnmatch
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -26,12 +27,23 @@ class Context:
         self.binary, self.workdir, self.artifacts = binary, workdir, Path(artifacts)
         self.mode, self.gui, self.seed, self.minutes = mode, gui, seed, minutes
         self.notes = []
+        self.answered = {}  # what answered in the interface, and the settings that changed with it
+        self.proofs = []
 
-    def session(self, mode=None):
+    def session(self, mode=None, **options):
         from session import Session
         mode = mode or self.mode
         folder = self.artifacts / mode if mode != self.mode else self.artifacts
-        return Session(self.binary, self.workdir, folder, mode, self.gui)
+        return Session(self.binary, self.workdir, folder, mode, self.gui, **options)
+
+    def operated(self, handlers, changed):
+        """The mouse did something, these handlers answered, and these settings changed."""
+        for h in handlers:
+            self.answered.setdefault(h, set()).update(changed)
+
+    def proves(self, *what):
+        """This test checks the result of these actions, "File: label" or a feature. It counts only if the test passes."""
+        self.proofs += what
 
     def note(self, text):
         """Text shown in the report next to the result."""
@@ -52,6 +64,7 @@ def execute(name, function, mode, options):
 
 def attempt(name, function, mode, options):
     import actions  # noqa: F401
+    import operate  # noqa: F401
     import reports  # noqa: F401
     import scenarios
     from session import Failure, Skip
@@ -75,10 +88,13 @@ def attempt(name, function, mode, options):
         for report in sorted(artifacts.rglob("asan*")):
             text = report.read_text(errors="replace").splitlines()
             detail += "\n" + "\n".join([x for x in text if "ERROR: " in x or "/src/" in x][:6])
+    for log in artifacts.rglob("easyeffects.log"):
+        context.operated(re.findall(r"INTERFACE-HANDLER (\S+:\d+)", log.read_text(errors="replace")), ())
     if status == "pass" and not options["keep"]:
         shutil.rmtree(artifacts, ignore_errors=True)
     return {"test": name, "mode": mode, "status": status, "seconds": round(time.monotonic() - start, 1),
-            "detail": detail, "notes": context.notes}
+            "detail": detail, "notes": context.notes,
+            "interface": {k: sorted(v) for k, v in context.answered.items()}, "proves": context.proofs}
 
 
 def junit(results, path):
@@ -117,6 +133,7 @@ def main():
     except ImportError:
         sys.exit("python3-numpy is needed")
     import actions  # noqa: F401
+    import operate  # noqa: F401
     import reports  # noqa: F401
     import scenarios
 

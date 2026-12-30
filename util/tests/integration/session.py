@@ -82,10 +82,11 @@ def private_memory():
 
 
 class Session:
-    def __init__(self, binary, workdir, artifacts, mode="nodes", gui=False):
+    def __init__(self, binary, workdir, artifacts, mode="nodes", gui=False, screen="1100x800"):
         self.binary = str(binary)
         self.mode = mode
         self.gui = gui
+        self.screen = screen
         self.artifacts = Path(artifacts)
         self.artifacts.mkdir(parents=True, exist_ok=True)
         self.processes = []
@@ -154,7 +155,38 @@ class Session:
                 if command.exists() and self.binary.encode() in command.read_bytes():
                     os.kill(pid, signal.SIGKILL)
         finally:
+            self._end_the_rest()
             shutil.rmtree(self.root, ignore_errors=True)
+            check(not self.root.exists() or kind is not None, f"something is left in {self.root}")
+
+    def _end_the_rest(self):
+        """The application saves its settings while it ends, and D-Bus starts programs that nobody waits for. Whoever has
+        our environment must be gone before the files are removed. Otherwise they write them again."""
+        mark = f"XDG_RUNTIME_DIR={self.root}/run".encode()
+
+        def alive():
+            found = []
+            for p in Path("/proc").glob("[0-9]*/environ"):
+                try:
+                    if mark in p.read_bytes().split(b"\0"):
+                        found.append(int(p.parent.name))
+                except OSError:  # it ended, or it belongs to another user
+                    pass
+            return found
+
+        for sent in (None, signal.SIGTERM, signal.SIGKILL):
+            for pid in alive() if sent else ():
+                try:
+                    os.kill(pid, sent)
+                except ProcessLookupError:
+                    pass
+            end = time.monotonic() + 3
+            while alive():
+                if time.monotonic() > end:
+                    break
+                time.sleep(0.05)
+            else:
+                return
 
     def _start_services(self):
         if self.gui:
@@ -192,7 +224,7 @@ class Session:
             if shutil.which(tool) is None:
                 raise Skip(f"{tool} is not installed")
         read, write = os.pipe()
-        self.spawn(["Xvfb", "-displayfd", str(write), "-screen", "0", "1100x800x24", "-nolisten", "tcp"], "xvfb",
+        self.spawn(["Xvfb", "-displayfd", str(write), "-screen", "0", f"{self.screen}x24", "-nolisten", "tcp"], "xvfb",
                    pass_fds=[write])
         os.close(write)
         with os.fdopen(read) as f:
