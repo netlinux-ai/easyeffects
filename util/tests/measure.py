@@ -142,6 +142,16 @@ def main():
     if total["fail"]:
         wrong.append(f'{total["fail"]} tests fail')
 
+    # The table tells about the normal version. A failure of the other one must not get lost
+    if a.marked:
+        bad = sorted({f'{r["test"]}.{r["mode"]}' for r in marked if r["status"] not in ("pass", "skip")} - set(known))
+        if bad:
+            wrong.append(f'{len(bad)} tests fail in the version for coverage: {", ".join(bad)}')
+        second = sorted({f'{r["test"]}.{r["mode"]}' for r in marked
+                         if r["status"] == "pass" and any(n.startswith("ATTEMPT") for n in r["notes"])})
+        if second:
+            print(f'Passed only the 2nd time in the version for coverage: {", ".join(second)}\n')
+
     # Code
     if a.code:
         code = json.loads(Path(a.code).read_text())
