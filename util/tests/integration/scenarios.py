@@ -262,14 +262,21 @@ def designs_match(t, name):
     check(changed > -100, "the effect did not change the sound, so this comparison proves nothing")
     if d > -90:  # the Multiband Gate has two results that differ by -95 dB
         # Some effects do not repeat themselves. For example when they have an
-        # oscillator that is always running. The designs must not differ more
-        # than two runs of the same one.
-        others = [result("nodes") for _ in range(3)]
-        usual = max(audio.difference_db(nodes, x) for x in others)
-        d = min(d, *(audio.difference_db(x, single) for x in others))
+        # oscillator that is always running, or one of two results comes out by
+        # chance. So the single node has to give exactly one of the results of
+        # one node per effect, or not differ more than two runs of the latter.
+        usual = -300.0
+
+        for runs in range(10):
+            other = result("nodes")
+            usual = max(usual, audio.difference_db(nodes, other))
+            d = min(d, audio.difference_db(other, single))
+            usual_is_enough = runs >= 2 and usual > -90 and d < usual + 10
+            if d <= -90 or usual_is_enough:
+                break
+
         t.note(f"not repeatable: one node per effect differs from itself by {usual:.0f} dB, best match {d:.0f} dB")
-        check(usual > -90, f"only the single node gives another sound: {d:.1f} dB")
-        check(d < usual + 10, f"the designs differ by {d:.1f} dB, more than the usual {usual:.1f} dB")
+        check(d <= -90 or usual_is_enough, f"the designs differ by {d:.1f} dB, one node per effect by {usual:.1f} dB")
 
 
 @test()
