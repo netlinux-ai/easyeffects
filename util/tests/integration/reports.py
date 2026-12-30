@@ -1394,3 +1394,26 @@ def native_windows(t, name):
                 failed.append(f"{e} (still open)")
         s.stop()
     check(not failed, f"the native window did not work for {', '.join(failed)}")
+
+
+@test()
+def noise_remover_too_slow(t, name):
+    """When the computer is too slow for DeepFilterNet it panics, and that ended Easy Effects. A plugin that is always
+    late, and does the same, takes its place."""
+    with t.session() as s:
+        if shutil.which("cc") is None:
+            raise Skip("there is no C compiler")
+        folder = s.root / "ladspa"
+        folder.mkdir()
+        s.run("cc", "-shared", "-fPIC", "-o", str(folder / "libdeep_filter_ladspa.so"),
+              str(Path(__file__).parent / "slow_noise_remover.c"), timeout=60)
+        s.env["LADSPA_PATH"] = str(folder)
+        begin(s, {"p": [("deepfilternet#0", {})]}, load="p")
+        s.play(np.tile(audio.stereo(audio.tone(1000, 2, -20)), (30, 1)))
+        wait_for("the computer to be found too slow", lambda: "too slow for DeepFilterNet" in s.log(), 40)
+        s.check_alive()
+        with s.record("speakers") as r:
+            time.sleep(2)
+        level = audio.peak_db(audio.middle(r.samples))
+        check(abs(level + 20) < 0.2, f"without the noise remover the sound should pass: {level:.1f} dB")
+        s.stop()

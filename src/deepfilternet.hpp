@@ -27,6 +27,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <chrono>
 #include <vector>
 #include "easyeffects_db_deepfilternet.h"
 #include "ladspa_wrapper.hpp"
@@ -97,6 +98,25 @@ class DeepFilterNet : public PluginBase {
 
   std::vector<float> resampled_outL, resampled_outR;
   std::vector<float> carryover_l, carryover_r;
+
+  /**
+   * DeepFilterNet waits for its own thread. Each time that this takes longer
+   * than the audio lasts, it delays its output by one more frame of 10 ms. At
+   * a delay of one second it panics, and that ends the whole application. So
+   * we count the same, restart it long before that, and when the computer is
+   * still too slow we stop using it.
+   */
+  static constexpr int max_late_blocks = 50;  // half of what it survives
+  static constexpr int max_restarts = 3;
+
+  int late_blocks = 0;  // audio thread and reset, protected by data_mutex
+  int restarts = 0;
+  bool too_slow = false;
+  double time_without_late_blocks = 0.0;
+
+  void watch_processing_time(const std::chrono::duration<double>& spent, const size_t& samples);
+
+  void restart_model();
 
   void run_model(std::span<const float> left_in,
                  std::span<const float> right_in,

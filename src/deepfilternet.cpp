@@ -249,7 +249,7 @@ void DeepFilterNet::process(std::span<float>& left_in,
                             std::span<float>& right_out) {
   std::scoped_lock<std::mutex> lock(data_mutex);
 
-  if (!ready || bypass) {
+  if (!ready || bypass || (too_slow && !use_dpdfnet)) {
     std::ranges::copy(left_in, left_out.begin());
     std::ranges::copy(right_in, right_out.begin());
 
@@ -358,11 +358,66 @@ void DeepFilterNet::run_model(std::span<const float> left_in,
   } else {
     ladspa_wrapper->n_samples = left_in.size();
     ladspa_wrapper->connect_data_ports(left_in, right_in, left_out, right_out);
+
+    const auto start = std::chrono::steady_clock::now();
+
     ladspa_wrapper->run();
+
+    watch_processing_time(std::chrono::steady_clock::now() - start, left_in.size());
+  }
+}
+
+void DeepFilterNet::watch_processing_time(const std::chrono::duration<double>& spent, const size_t& samples) {
+  const auto duration = static_cast<double>(samples) / 48000.0;
+
+  if (spent.count() < duration) {
+    // Like the plugin, after 10 seconds with much time to spare one late block is forgotten
+
+    time_without_late_blocks = spent.count() < 0.5 * duration ? time_without_late_blocks + duration : 0.0;
+
+    if (time_without_late_blocks > 10.0 && late_blocks > 0) {
+      late_blocks--;
+
+      time_without_late_blocks = 0.0;
+    }
+
+    return;
+  }
+
+  time_without_late_blocks = 0.0;
+
+  if (++late_blocks != max_late_blocks) {
+    return;
+  }
+
+  if (restarts < max_restarts) {
+    restarts++;
+
+    ready = false;  // nothing may run it until it was restarted
+
+    QMetaObject::invokeMethod(this, [this] { restart_model(); }, Qt::QueuedConnection);
+  } else {
+    too_slow = true;
+
+    util::warning(std::format(
+        "{}the computer is too slow for DeepFilterNet. The sound passes without it until the history is reset", log_tag));
   }
 }
 
 void DeepFilterNet::resetHistory() {
+  {
+    // The user asked for it, so it gets all its chances again
+
+    std::scoped_lock<std::mutex> lock(data_mutex);
+
+    restarts = 0;
+    too_slow = false;
+  }
+
+  restart_model();
+}
+
+void DeepFilterNet::restart_model() {
   // clear_data();
 
   {
@@ -372,13 +427,13 @@ void DeepFilterNet::resetHistory() {
 
     std::scoped_lock<std::mutex> lock(data_mutex);
 
-    if (ready) {
-      ready = false;
+    late_blocks = 0;
 
-      for (auto* wrapper : {ladspa_wrapper.get(), dpdfnet_l.get(), dpdfnet_r.get()}) {
-        if (wrapper->has_instance()) {
-          wrapper->destroy_instance();
-        }
+    ready = false;
+
+    for (auto* wrapper : {ladspa_wrapper.get(), dpdfnet_l.get(), dpdfnet_r.get()}) {
+      if (wrapper->has_instance()) {
+        wrapper->destroy_instance();
       }
     }
   }
