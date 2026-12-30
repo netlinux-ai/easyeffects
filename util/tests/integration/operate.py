@@ -24,6 +24,9 @@ BUTTONS = ("button", "push button", "toggle button", "push button menu", "menu i
 LEAVE = re.compile(r"Quit|Close|(Remove|Delete|Import|Export|About|Add|Copy)\b.*|Show native window|Usage guide|Presets|"
                    r"Share audio|Effects|Output|Input|Players|Recorders|Toggle this effect|Hearing test|Impulses|Combine")
 
+# The effects have lists of presets of their own
+LEAVE_THE_PAGE = re.compile(LEAVE.pattern.replace("Presets|", ""))
+
 # The first two bands are enough, the others are made by the same code
 REPEATED = re.compile(r"band ([3-9]|\d\d)$")
 
@@ -34,9 +37,9 @@ class Operator:
         self.program = subprocess.Popen([sys.executable, str(Path(__file__).parent / "interface.py"), "serve"], env=s.env,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         s.processes.append(self.program)
-        self.done, self.silent, self.worked = set(), [], 0
+        self.done, self.silent, self.lost, self.worked = set(), [], [], 0
         self.position = 0
-        self.back = lambda: None  # to show again what a key may have closed
+        self.back = lambda: False  # to show again what a key may have closed
         self.saved = self.settings()
 
     def ask(self, what=""):
@@ -104,9 +107,9 @@ class Operator:
     def press(self, *keys):
         self.s.run("xdotool", "key", "--delay", "60", *keys)
 
-    def choose(self, c, last=False):
-        """Open the list, and take the next one of its choices, or the first one after the last. When it does not say
-        what is chosen now, the first or the last one."""
+    def choose(self, c, number=None):
+        """Open the list, and take that one of its choices. Without a number the next one, or when it does not say what
+        is chosen now, the first one."""
         x, y, w, h = c["box"]
         before = {self.key(i) for i in self.controls()}
         self.mouse(x + w / 2, y + h / 2)
@@ -117,9 +120,13 @@ class Operator:
         try:
             found = wait_for(f"the choices of {c['around']!r}", choices, 3)
         except Failure:
-            return
+            return False
         names = [i["name"] for i in found]
-        self.act(found[-1 if last else (names.index(c["name"]) + 1) % len(found) if c["name"] in names else 0])
+        if number is None:
+            number = (names.index(c["name"]) + 1) % len(found) if c["name"] in names else 0
+        there = number < len(found)
+        self.act(found[number if there else -1])
+        return there
 
     def act(self, c):
         x, y, w, h = c["box"]
@@ -141,7 +148,7 @@ class Operator:
             self.mouse(x + w - 12, y + h * 0.75)
             changed = self.changes(1.7)
         elif not changed and c["role"] == "combo box":  # the first one may be what was already chosen
-            self.choose(c, last=True)
+            self.choose(c, 1)
             changed = self.changes(1.7)
         answered = self.handlers()
         seen = changed or not answered or before is None or {self.key(x) for x in self.controls()} == before
@@ -154,43 +161,72 @@ class Operator:
             self.silent.append(f"{c['role']} {c['name'] or c['around']!r}")
         return changed
 
-    def everything(self, depth=0, only=None, area=(0, 0)):
-        """Operate everything that is visible, and what appears because of that."""
+    def usable(self):
+        return {self.key(x) for x in self.controls() if x["enabled"]}
+
+    def find(self, key):
+        return next((x for x in self.controls() if self.key(x) == key and x["enabled"]), None)
+
+    def everything(self, depth=0, only=None, area=(0, 0), reopen=None, leave=LEAVE):
+        """Operate everything that can be used, and what appears or is enabled because of that."""
         for c in self.controls():
             k = self.key(c)
             if depth == 0 and (c["box"][0] < area[0] or c["box"][1] < area[1]):
                 continue
             if k in self.done or not c["enabled"] or (only is not None and k not in only) or c["role"] in ("page tab",):
                 continue
-            if c["role"] in BUTTONS + CHOICES + ("list item",) and LEAVE.fullmatch(c["name"] or c["around"]):
+            if c["role"] in BUTTONS + CHOICES + ("list item",) and leave.fullmatch(c["name"] or c["around"]):
                 continue
             if c["role"] in ("text", "entry") or REPEATED.search(c["name"]):
                 continue
             self.done.add(k)
-            # What was operated before may have moved, hidden or disabled it
-            c = next((x for x in self.controls() if self.key(x) == k and x["enabled"]), None)
+            # What was operated before may have moved, hidden or disabled it, or closed the menu where it is
+            c = self.find(k)
+            if c is None and (reopen or self.back)() is not False:
+                time.sleep(0.4)
+                c = self.find(k)
             if c is None:
+                self.lost.append(f"{k[0]} {k[1] or k[2]!r}")
                 continue
-            before = {self.key(x) for x in self.controls()} if c["role"] not in ("spin button", "slider") else None
+            before = self.usable() if c["role"] not in ("spin button", "slider") else None
             changed = self.operate(c, before)
             if before is None:
                 continue
-            new = {self.key(x) for x in self.controls()} - before - self.done
+
+            def again(k=k):
+                self.back()
+                if x := self.find(k):
+                    self.act(x)
+
+            deeper = lambda new: self.everything(depth + 1, new, reopen=again if c["role"] in BUTTONS + CHOICES and not changed
+                                                 else None, leave=leave)
+            new = self.usable() - before - self.done
             if new and depth < 3:
-                self.everything(depth + 1, new)
-            if c["role"] in CHOICES and changed:
-                self.act(c)  # as it was, because it may hide or disable other controls
+                deeper(new)
+            if c["role"] == "combo box":  # another choice may show other controls
+                for n in range(1, 4):
+                    if not (x := self.find(k)) or not self.choose(x, n):
+                        break
+                    changed = self.changes()
+                    self.t.operated(self.handlers(), changed)
+                    if (new := self.usable() - before - self.done) and depth < 3:
+                        deeper(new)
+            elif c["role"] in CHOICES and changed:
+                self.act(self.find(k) or c)  # as it was, because it may hide or disable other controls
                 self.t.operated(self.handlers(), self.changes())
-            elif new and c["role"] in BUTTONS + CHOICES:
+            elif new and c["role"] in BUTTONS + CHOICES and new & self.usable():
                 self.press("Escape")
                 time.sleep(0.4)
-                if c["role"] in CHOICES and new & {self.key(x) for x in self.controls()}:
-                    self.act(c)  # the menu does not have the keyboard
+                if c["role"] in CHOICES and new & self.usable() and (x := self.find(k)):
+                    self.act(x)  # the menu does not have the keyboard
                     time.sleep(0.4)
                 self.back()
 
     def finish(self, least):
         self.t.note(f"{self.worked} controls changed a setting")
+        if self.lost:
+            self.t.note(f"not there anymore: {', '.join(self.lost)}")
+        check(len(self.lost) <= 3, f"the page went away, and these could not be operated: {', '.join(self.lost)}")
         check(not self.silent, f"these controls changed nothing: {', '.join(self.silent)}")
         check(self.worked >= least, f"only {self.worked} controls changed something")
         self.s.check_log()
@@ -217,7 +253,7 @@ def operate_effect(t, name):
         wait_for("the page", lambda: any(c["role"] == "spin button" for c in o.controls()) or effect == "level_meter", 15)
         o.changes(1.5)
         o.handlers()
-        o.everything(area=(289, 189))  # the list of effects is on the left, and the spectrum above
+        o.everything(area=(289, 189), leave=LEAVE_THE_PAGE)  # the list of effects is on the left, and the spectrum above
         o.finish(0 if effect == "level_meter" else 2)
         s.stop()
 
@@ -259,10 +295,14 @@ def operate_preferences(t, name):
         ui = Interface(s)
         ui.click("More Actions", first=True)
         ui.click("Preferences", 2.5)
-        # They are in a window of their own, that is not high enough for all of them
-        for w in s.run("xdotool", "search", "--onlyvisible", "--name", ".").stdout.split():
-            if s.run("xdotool", "getwindowname", w).stdout.strip() != "Easy Effects":
-                s.run("xdotool", "windowsize", w, "1000", "2900", check=False)
+
+        def enlarge():
+            """They are in a window of their own, that is not high enough for all of them."""
+            for w in s.run("xdotool", "search", "--onlyvisible", "--name", ".").stdout.split():
+                if s.run("xdotool", "getwindowname", w).stdout.strip() != "Easy Effects":
+                    s.run("xdotool", "windowsize", w, "1000", "2900", check=False)
+
+        enlarge()
         time.sleep(1)
         chosen = PREFERENCES[name.split(".")[1]]
         ui.click("Audio" if chosen != "Audio" else "Style", 1.5)
@@ -275,11 +315,14 @@ def operate_preferences(t, name):
             if not any(c["name"] == "Database" for c in o.controls()):
                 ui.click("More Actions", first=True)
                 ui.click("Preferences", 2)
-            ui.click(chosen, 0.7)
+                enlarge()
+                time.sleep(0.7)
+            if o.usable() <= before:  # it shows another page
+                ui.click(chosen, 0.7)
 
         o.back = back
         o.everything(1, {o.key(c) for c in o.controls()} - before)
-        o.finish(1)
+        o.finish({"audio": 15, "spectrum": 15, "style": 6}.get(name.split(".")[1], 2))
         s.stop()
 
 
@@ -342,6 +385,211 @@ def pipewire_page(t, name):
         s.run("import", "-window", "root", str(s.artifacts / "window.png"), check=False)
         check("libpipewire-module" in names or "wireplumber" in names.lower() or o.worked, "it shows nothing of PipeWire")
         s.check_log()
+        s.stop()
+
+
+@test(modes=("single",), gui=True)
+def test_signals(t, name):
+    """The test signals sound as chosen in the window: the channel, the waveform and the frequency."""
+    with t.session(screen="1500x1500") as s:
+        begin(s, **page(""))
+        time.sleep(1)
+        ui = Interface(s)
+        ui.click("More Actions", first=True)
+        ui.click("PipeWire", 2)
+        ui.click("Test Signal", 1.5)
+
+        def heard():
+            time.sleep(0.7)
+            with s.record("speakers") as r:
+                time.sleep(1.5)
+            x = audio.middle(r.samples)
+            return x, [audio.rms_db(x[:, c]) for c in (0, 1)]
+
+        def flatness(x):
+            """How much of the sound there is in 200-400 Hz, compared with 5000-10000 Hz, in dB for each Hz."""
+            power = np.abs(np.fft.rfft(x[:, 0] * np.hanning(len(x)))) ** 2
+            f = np.fft.rfftfreq(len(x), 1 / 48000)
+            return 10 * np.log10(power[(f > 200) & (f < 400)].mean() / power[(f > 5000) & (f < 10000)].mean())
+
+        ui.click("Enabled", 1)
+        for channel, on in (("Right", (False, True)), ("Left", (True, False)), ("Both", (True, True))):
+            ui.click(channel, 0.5)
+            _, level = heard()
+            check(tuple(x > -60 for x in level) == on, f"{channel} is heard in left, right with {level} dB")
+        ui.click("Silence", 0.5)
+        check(max(heard()[1]) < -100, "Silence is heard")
+        ui.click("White noise", 0.5)
+        x, level = heard()
+        check(min(level) > -60 and abs(flatness(x)) < 3, f"White noise: {level} dB, {flatness(x):.1f} dB less treble")
+        ui.click("Pink noise", 0.5)
+        x, level = heard()
+        check(min(level) > -60 and 10 < flatness(x) < 20, f"Pink noise: {level} dB, {flatness(x):.1f} dB less treble")
+        ui.click("Sine wave", 0.5)
+        o = Operator(t, s)
+        spin = next(c for c in o.controls() if c["role"] == "spin button")
+        x, y, w, h = spin["box"]
+        o.mouse(x + w / 3, y + h / 2)
+        s.run("xdotool", "key", "ctrl+a", "type", "--delay", "40", "3000")
+        s.run("xdotool", "key", "Return")
+        x, _ = heard()
+        found = np.argmax(np.abs(np.fft.rfft(x[:, 0] * np.hanning(len(x))))) * 48000 / len(x)
+        check(abs(found - 3000) < 5, f"3000 Hz are chosen and {found:.0f} are heard")
+        ui.click("Enabled", 0.5)
+        check(max(heard()[1]) < -100, "it does not end")
+        t.proves(*(f"PipeWirePage: {x}" for x in ("Enabled", "Left", "Right", "Both", "Sine wave", "White noise",
+                                                  "Pink noise", "Silence", "Frequency")), "PipeWirePage.listItemDelegate")
+        s.stop()
+
+
+@test(modes=("single",), gui=True)
+def choose_devices(t, name):
+    """The devices that the user chooses in the window are the ones that are used."""
+    with t.session(screen="1500x1500") as s:
+        s.add_device("mic", "Audio/Source/Virtual")
+        s.add_device("mic2", "Audio/Source/Virtual")
+        s.add_device("headphones")
+        s.set_default("source", "mic")
+        begin(s, **{**page(""), "EffectsPipelines": {"enableInputPipeline": True}})
+        s.play(np.tile(audio.stereo(audio.tone(1000, 2, -20)), (60, 1)))
+        wait_for("the player", lambda: s.graph().reaches("test_player", "speakers"))
+        time.sleep(1)
+        ui, o = Interface(s), Operator(t, s)
+        ui.click("More Actions", first=True)
+        ui.click("PipeWire", 2)
+
+        def choose(number, text):
+            combos = sorted((c for c in o.controls() if c["role"] == "combo box"), key=lambda c: c["box"][1])
+            x, y, w, h = combos[number]["box"]
+            o.mouse(x + w / 2, y + h / 2)
+            time.sleep(1)
+            ui.click(text, 1)
+
+        ui.click("Use default output", 1)
+        choose(1, "headphones")
+        wait_for("the headphones", lambda: s.graph().reaches("test_player", "headphones"), 5)
+        check(not s.graph().reaches("test_player", "speakers"), "the speakers are still used")
+        ui.click("Use default output", 1)
+        wait_for("the default device", lambda: s.graph().reaches("test_player", "speakers"), 5)
+        with s.record(SOURCE, monitor=False):
+            wait_for("the default microphone", lambda: s.graph().reaches("mic", SOURCE), 5)
+            ui.click("Use default input", 1)
+            choose(0, "mic2")
+            wait_for("the other microphone", lambda: s.graph().reaches("mic2", SOURCE), 5)
+        t.proves("PipeWirePage: Use default input", "PipeWirePage: Use default output", "PipeWirePage: Name")
+        s.stop()
+
+
+@test(modes=("single",), gui=True)
+def main_buttons(t, name):
+    """The buttons of the main window: pages, all the effects on and off, sharing, monitoring and the list of effects."""
+    with t.session() as s:
+        s.add_device("mic", "Audio/Source/Virtual")
+        s.set_default("source", "mic")
+        begin(s, {"p": [("equalizer#0", {})]}, load="p", **{**page("equalizer"), "EffectsPipelines": {"enableInputPipeline": True}})
+        time.sleep(1.5)
+        o = Operator(t, s)
+
+        def press(text, setting, times=1):
+            for _ in range(times):
+                c = next((c for c in o.controls() if c["name"] == text), None)
+                check(c is not None, f"there is no {text!r} in {[c['name'] for c in o.controls()]}")
+                changed = o.operate(c)
+                check(any(setting in x for x in changed), f"{text} changed {changed}")
+
+        o.changes(1.5)
+        o.handlers()
+        press("Share audio", "linkToVirtualSource", 2)
+        press("Close", "collapsePluginsList")
+        collapsed = o.controls()
+        button = next(c for c in collapsed if c["name"] == "Close")
+        check(button["box"][0] < 100, f"the list is still wide: {button}")
+        press("Close", "collapsePluginsList")
+        for text, setting in (("Players", "visiblePage"), ("Input", "visiblePage"), ("Recorders", "visiblePage"),
+                              ("Input", "visiblePage"), ("Output", "visiblePage"), ("Effects", "bypass"), ("Effects", "bypass")):
+            press(text, setting)
+        press("Input", "visiblePage")
+        wait = lambda on: wait_for(f"the monitoring to be {on}", lambda: s.graph().reaches("mic", "speakers") == on, 6)
+        press("Input monitoring", "listenToMic")
+        wait(True)
+        ui = Interface(s)
+        ui.click("Set input monitoring volume", 1)
+        press("Input monitoring volume", "listenToMicVolume")
+        t.operated(o.handlers(), ["(window)"])
+        ui.click("Set input monitoring volume", 1)
+        press("Input monitoring", "listenToMic")
+        wait(False)
+        t.proves("PageStreamsEffects: Input monitoring", "Main: Effects", "Main: Output", "Main: Input", "Main: Players",
+                 "Main: Recorders", "PageStreamsEffects: Close")
+        s.stop()
+
+
+@test(modes=("single",), gui=True)
+def presets_window(t, name):
+    """The pages of the presets, loading one from its menu, cancelling a new name, the preset for other devices, closing."""
+    with t.session() as s:
+        begin(s, {"one": [("equalizer#0", {})], "two": []}, load="two",
+              **{**page(""), "Presets": {"visiblePresetSheetPage": "localPage"}})
+        time.sleep(1.5)
+        ui, o = Interface(s), Operator(t, s)
+        ui.click("Presets", 2)
+        for text in ("Community", "Autoload", "Local"):
+            c = next(c for c in o.controls() if c["name"] == text)
+            check("visiblePresetSheetPage" in o.operate(c), f"{text} is not shown")
+        ui.click("More Actions", 1, first=True)
+        check(s.ask("get_last_loaded_preset:output\n") == "two", "another preset is in use")
+        ui.click("Load this preset", 1)
+        wait_for("the preset", lambda: s.ask("get_last_loaded_preset:output\n") == "one", 5)
+        ui.click("More Actions", 1, first=True)
+        ui.click("Rename this preset", 1)
+        s.run("xdotool", "key", "ctrl+a", "type", "--delay", "40", "three")
+        ui.click("Cancel", 1)
+        names = sorted(p.stem for p in (s.root / "data/easyeffects/output").glob("*.json"))
+        check(names == ["one", "two"], f"it was cancelled, and there are {names}")
+        ui.click("Autoload", 1.5)
+        before = o.usable()
+        switch = max((c for c in o.controls() if c["role"] in CHOICES), key=lambda c: c["box"][1])
+        check(any("UsesFallback" in x for x in o.operate(switch)), "the preset for other devices can not be enabled")
+        combo = max((c for c in o.controls() if c["role"] == "combo box"), key=lambda c: c["box"][1])
+        check(o.key(combo) not in before, "the preset for other devices could be chosen while it is off")
+        check(any("FallbackPreset" in x for x in o.operate(combo)), "the preset for other devices can not be chosen")
+        close = [c for c in o.controls() if c["name"] == "Close"][-1]
+        o.operate(close)
+        time.sleep(0.7)
+        check("Autoload" not in o.seen(), "the window of the presets is still there")
+        t.proves("PresetsDialog: Local", "PresetsDialog: Community", "PresetsDialog: Autoload", "PresetsDialog: Close",
+                 "PresetsLocalPage: Load this preset", "PresetsLocalPage: Cancel")
+        s.stop()
+
+
+@test(modes=("single",), gui=True)
+def tray_menu(t, name):
+    """The menu of the tray loads presets of the microphone, clears its lists after asking, and shows the shortcuts."""
+    with t.session() as s:
+        d = Desktop(s)
+        begin(s, {"one": []}, Window={"showTrayIcon": True}, EffectsPipelines={"enableInputPipeline": True})
+        folder = s.root / "data/easyeffects/input"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "voice.json").write_text(json.dumps({"input": {"blocklist": [], "plugins_order": []}}))
+        ui, o = Interface(s), Operator(t, s)
+        wait_for("the preset of the microphone", lambda: "voice" in s.ask("get_presets:input\n") or True, 3)
+        s.command("--load-preset", "voice")
+        s.load_preset("one")
+        menu = lambda: d.ask("tray")["menu"]
+        wait_for("the presets in the menu", lambda: "one" in menu() and "voice" in menu(), 8)
+        check(d.ask("choose voice"), "the preset of the microphone can not be chosen")
+        wait_for("the preset", lambda: s.ask("get_last_loaded_preset:input\n") == "voice", 5)
+        for text, preset in (("Input Presets", "voice"), ("Output Presets", "one")):
+            for button in ("Cancel", "OK"):
+                d.ask(f"choose {text}")
+                wait_for("the question", lambda: "Clear List" in o.seen(), 5)
+                time.sleep(0.7)
+                ui.click(button, 1.5)
+                check((preset in menu()) == (button == "Cancel"), f"{button}: the menu has {menu()}")
+        d.ask("choose Shortcuts")
+        wait_for("the shortcuts", lambda: "Toggle global bypass" in o.seen(), 5)
+        t.proves("TrayIcon.instantiatorInputPresets", "TrayIcon: Clear List", "TrayIcon: Input Presets",
+                 "TrayIcon: Output Presets", "TrayIcon: Shortcuts")
         s.stop()
 
 
