@@ -24,6 +24,9 @@ BUTTONS = ("button", "push button", "toggle button", "push button menu", "menu i
 LEAVE = re.compile(r"Quit|Close|(Remove|Delete|Import|Export|About|Add|Copy)\b.*|Show native window|Usage guide|Presets|"
                    r"Share audio|Effects|Output|Input|Players|Recorders|Toggle this effect|Hearing test|Impulses|Combine")
 
+# The first two bands are enough, the others are made by the same code
+REPEATED = re.compile(r"band ([3-9]|\d\d)$")
+
 # There is nothing else to choose until the user imports a noise model, that has a test of its own
 EXPECTED = ("Use the Standard model",)
 
@@ -159,7 +162,7 @@ class Operator:
                 continue
             if c["role"] in BUTTONS + CHOICES + ("list item",) and LEAVE.fullmatch(c["name"] or c["around"]):
                 continue
-            if c["role"] in ("text", "entry"):
+            if c["role"] in ("text", "entry") or REPEATED.search(c["name"]):
                 continue
             self.done.add(k)
             # What was operated before may have moved, hidden or disabled it

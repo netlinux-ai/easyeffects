@@ -4,9 +4,11 @@
 import argparse
 import fnmatch
 import json
+import multiprocessing
 import os
 import re
 import shutil
+import signal
 import sys
 import tempfile
 import time
@@ -62,6 +64,10 @@ def execute(name, function, mode, options):
     return result
 
 
+def interrupted(number, frame):
+    raise SystemExit(f"stopped by the signal {number}")  # the session of the test cleans up on its way out
+
+
 def attempt(name, function, mode, options):
     import actions  # noqa: F401
     import operate  # noqa: F401
@@ -69,6 +75,7 @@ def attempt(name, function, mode, options):
     import scenarios
     from session import Failure, Skip
 
+    signal.signal(signal.SIGTERM, interrupted)
     artifacts = Path(options["artifacts"]) / f"{name}.{mode}"
     shutil.rmtree(artifacts, ignore_errors=True)
     context = Context(options["binary"], options["workdir"], artifacts, mode, scenarios.TESTS[function].gui,
@@ -162,6 +169,9 @@ def main():
     Path(a.workdir).mkdir(parents=True, exist_ok=True)
     options = {"binary": os.path.abspath(binary), "workdir": os.path.abspath(a.workdir), "artifacts": str(artifacts),
                "seed": a.seed, "minutes": a.minutes, "keep": a.keep, "retries": a.retries}
+
+    # To stop everything: the tests that are running end what they started
+    signal.signal(signal.SIGTERM, lambda *_: [p.terminate() for p in multiprocessing.active_children()] and sys.exit(143))
 
     results, start = [], time.monotonic()
     with ProcessPoolExecutor(a.jobs) as pool:
