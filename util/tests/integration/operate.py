@@ -547,8 +547,7 @@ def list_of_effects(t, name):
         few = offered()
         check(0 < len(few) < many - 3 and all("quali" in n for n in few), f"the search gives {few}")
         ui.click("Add Equalizer", 1.5)
-        for _ in range(2):  # the first one only empties the search
-            s.run("xdotool", "key", "Escape", "sleep", "0.7")
+        ui.click("Close", 1)
         wait_for("the new effect", lambda: plugins() == "filter#0,equalizer#0", 6)
         wait_for("it to work", lambda: s.get_property("equalizer#0", "numBands").isdigit(), 6)
 
@@ -617,15 +616,24 @@ def search_lists(t, name):
         ui = Interface(s)
         ui.click("Impulses" if kind == "impulses" else "Presets", 2)
         o = Operator(t, s)
-        shown = lambda: {n for n in ("bright", "dark", "warm") if n in o.seen()}
+
+        def shown():
+            """A list keeps the lines that it hides, with their old place. So only the names in the right places count."""
+            places = {}
+            for c in o.ask("everything"):
+                if c["name"] in ("bright", "dark", "warm") and c["role"] in ("label", "list item"):
+                    places[c["name"]] = c["box"][1]
+            return places
+
         if kind == "community":
             ui.click("Community", 1)
             ui.click("Refresh", 1)
-        wait_for("the whole list", lambda: len(shown()) == 3, 5)
+        rows = sorted(wait_for("the whole list", lambda: len(x := shown()) == 3 and x, 5).values())
         for text, wanted in (("ar", {"dark", "warm"}), ("DARK", {"dark"}), ("", {"bright", "dark", "warm"})):
             ui.type("Search", text) if text else s.run("xdotool", "key", "ctrl+a", "BackSpace")
             s.run("xdotool", "key", "Return", "sleep", "0.7")
-            check(shown() == wanted, f"{text!r} finds {shown()}")
+            places = shown()
+            check([places.get(n) for n in sorted(wanted)] == rows[:len(wanted)], f"{text!r} finds {places}, in {rows}")
         if kind == "community":
             ui.click("dark", 1.5)
             check(last_preset(s) == "dark", f"the preset was not loaded, it is {last_preset(s)!r}")

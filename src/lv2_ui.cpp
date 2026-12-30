@@ -101,7 +101,9 @@ void NativeUi::load() {
 
     auto path = lilv_file_uri_parse(lilv_node_as_uri(binary_node), nullptr);
 
-    libhandle = dlopen(path, RTLD_NOW);
+    // It must stay in memory after it is closed, as we tell with the makeResident feature. The toolkits that the plugins
+    // use can not be started twice. Calf has windows made with GTK, and the second one stopped the whole application.
+    libhandle = dlopen(path, RTLD_NOW | RTLD_NODELETE);
 
     lilv_free(path);
 
