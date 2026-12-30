@@ -320,7 +320,10 @@ def manage_impulses(t, name):
             ui.type("Output Impulse Name", result)
             ui.click("Combine", 1.5)
             path = folder / f"{result}.irs"
-            wait_for(f"the combination {result}", path.exists, 10)
+            started = time.monotonic()
+            # The version for coverage is not optimised and all its CPUs count in the same place
+            wait_for(f"the combination {result}", path.exists, 90)
+            t.note(f"{result} took {time.monotonic() - started:.0f} s")
             time.sleep(0.5)
             s.run("xdotool", "key", "Escape")
             time.sleep(1)
