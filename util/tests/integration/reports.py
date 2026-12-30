@@ -1411,8 +1411,11 @@ def too_slow_noise_remover(t, name):
         s.env["LADSPA_PATH"] = str(folder)
         begin(s, {"p": [("deepfilternet#0", {})]}, load="p")
         s.play(np.tile(audio.stereo(audio.tone(1000, 2, -20)), (30, 1)))
-        wait_for("the computer to be found too slow", lambda: "too slow for DeepFilterNet" in s.log(), 40)
-        s.check_alive()
+        def given_up():
+            s.check_alive()
+            return "too slow for DeepFilterNet" in s.log()
+
+        wait_for("the computer to be found too slow", given_up, 40)
         with s.record("speakers") as r:
             time.sleep(2)
         level = audio.peak_db(audio.middle(r.samples))
