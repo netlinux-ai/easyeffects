@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 import audio
-from actions import EFFECT_PAGE, write_path
+from actions import EFFECT_PAGE, SOFA, write_path
 from scenarios import EFFECTS, OUTPUT, SINK, SOURCE, Interface, begin, last_preset, test
 from session import Failure, Skip, check, wait_for
 
@@ -290,7 +290,11 @@ def choose_noise_model(t, name):
             check(now() == ("false", n), f"after choosing {n}: {now()}")
         ui.click("Use the Standard model", 1.5)
         check(now() == ("true", "other"), f"back to the standard: {now()}")
-        t.proves("RNNoise: Use the Standard model", "RNNoise.listItemDelegate")
+        ui.click("Use the Standard model", 1.5)
+        ui.click("More Actions", 1)  # of the last model
+        ui.click("Delete this model", 1.5)
+        check(sorted(p.stem for p in folder.iterdir()) == ["mine"], f"it deleted the wrong one: {list(folder.iterdir())}")
+        t.proves("RNNoise: Use the Standard model", "RNNoise.listItemDelegate", "RNNoise: Delete this model")
         s.stop()
 
 
@@ -549,7 +553,9 @@ def main_buttons(t, name):
     with t.session(screen="1500x3000") as s:
         s.add_device("mic", "Audio/Source/Virtual")
         s.set_default("source", "mic")
-        begin(s, {"p": [("equalizer#0", EFFECTS["equalizer"])]}, load="p", **{**page("equalizer"), "EffectsPipelines": {"enableInputPipeline": True}})
+        equalizer = ("equalizer#0", EFFECTS["equalizer"])
+        begin(s, {"p": [equalizer], "two": [("limiter#0", EFFECTS["limiter"]), equalizer]}, load="p",
+              **{**page("equalizer"), "EffectsPipelines": {"enableInputPipeline": True}})
         time.sleep(1.5)
         o = Operator(t, s)
 
@@ -571,6 +577,20 @@ def main_buttons(t, name):
         for text, setting in (("Players", "visiblePage"), ("Input", "visiblePage"), ("Recorders", "visiblePage"),
                               ("Input", "visiblePage"), ("Output", "visiblePage"), ("Effects", "bypass"), ("Effects", "bypass")):
             press(text, setting)
+        # The line between the list and the effect is dragged, and the list gets wider
+        s.load_preset("two")
+        time.sleep(1)
+        effect = lambda: next(c for c in o.controls() if c["role"] == "page tab" and c["box"][0] > 100)["box"][0]
+        start = effect()
+        s.run("xdotool", "mousemove", str(start - 1), "1500", "mousedown", "1", "sleep", "0.2", "mousemove", str(start + 30), "1500",
+              "sleep", "0.2", "mousemove", str(start + 80), "1500", "sleep", "0.2", "mouseup", "1", "sleep", "0.7")
+        t.operated(o.handlers(), ["(window)"])
+        check(effect() > start + 30, f"the list was dragged from {start} to {start + 80} and ends at {effect()}")
+        o.changes(1.5)
+        o.mouse(60, 298)  # the first effect of the list
+        changed = o.changes(2)
+        t.operated(o.handlers(), changed)
+        check("visiblePlugin" in changed, f"the first effect was chosen and {changed} changed")
         press("Input", "visiblePage")
         wait = lambda on: wait_for(f"the monitoring to be {on}", lambda: s.graph().reaches("mic", "speakers") == on, 6)
         press("Input monitoring", "listenToMic")
@@ -583,7 +603,98 @@ def main_buttons(t, name):
         press("Input monitoring", "listenToMic")
         wait(False)
         t.proves("PageStreamsEffects: Input monitoring", "Main: Effects", "Main: Output", "Main: Input", "Main: Players",
-                 "Main: Recorders", "PageStreamsEffects: Close")
+                 "Main: Recorders", "PageStreamsEffects: Close",
+                 "PageStreamsEffects.separatorMouseArea", "DelegatePluginsList.listItemDelegate")
+        s.stop()
+
+
+@test(modes=("single",), gui=True)
+def close_dialogs(t, name):
+    """The windows of the Convolver and of the hearing test close with each of their buttons, and nothing changes."""
+    with t.session(screen="1500x3000") as s:
+        noise = np.zeros((4800, 2), np.float32)
+        noise[0] = 1
+        s.write_impulse("one", noise, 48000)
+        begin(s, {"c": [("convolver#0", {"kernel-name": "one"})], "e": [("equalizer#0", EFFECTS["equalizer"])]}, load="c",
+              **page("convolver"))
+        time.sleep(2)
+        ui, o = Interface(s), Operator(t, s)
+
+        def closes(opener, shows, button):
+            """The last one with the name of the button is in the dialog, the others are behind it."""
+            ui.click(opener, 1.5)
+            check(shows in o.seen(), f"{opener} does not show {shows!r}: {o.seen()}")
+            c = [c for c in o.controls() if c["name"] == button][-1]
+            o.changes(0.5)
+            o.mouse(c["box"][0] + c["box"][2] / 2, c["box"][1] + c["box"][3] / 2)
+            wait_for(f"{button} to close it", lambda: shows not in o.seen(), 5)
+            time.sleep(0.5)
+            check(not o.changes(1.5), "closing it changed a setting")
+            t.operated(o.handlers(), ["(window)"])
+
+        closes("Impulses", "Import impulse", "Close")
+        ui.click("Impulses", 1.5)
+        ui.click("More Actions", 1)
+        ui.click("Rename this impulse", 1)
+        s.run("xdotool", "key", "ctrl+a", "type", "--delay", "40", "three")
+        ui.click("Cancel", 1)
+        names = [p.stem for p in (s.root / "data/easyeffects/irs").iterdir()]
+        check(names == ["one"], f"it was cancelled, and there are {names}")
+        o.changes(1)
+        t.operated(o.handlers(), ["(window)"])
+        c = [c for c in o.controls() if c["name"] == "Close"][-1]
+        o.mouse(c["box"][0] + c["box"][2] / 2, c["box"][1] + c["box"][3] / 2)
+        s.load_preset("e")
+        time.sleep(1.5)
+        o.changes(1.5)
+        for button in ("Close", "Cancel"):
+            closes("Hearing test", "Cancel", button)
+        t.proves("ConvolverImpulseDialog: Close", "ConvolverImpulseDialog: Cancel", "HearingTestDialog: Close",
+                 "HearingTestDialog: Cancel")
+        s.stop()
+
+
+@test(modes=("single",), gui=True)
+def sofa_dialog(t, name):
+    """The direction that the user writes for a SOFA impulse is where the sound comes from after Apply."""
+    if not SOFA.exists():
+        raise Skip("libmysofa has no example file here")
+    noise = audio.stereo(0.1 * np.random.default_rng(t.seed).standard_normal(2 * audio.RATE))
+    with t.session(screen="1500x3000") as s:
+        folder = s.root / "data/easyeffects/irs"
+        folder.mkdir(parents=True, exist_ok=True)
+        shutil.copy(SOFA, folder / "head.sofa")
+        begin(s, {"p": [("convolver#0", {"kernel-name": "head", "autogain": False, "ir-width": 100, "dry": -100.0, "wet": 0.0,
+                                         "sofa": {"azimuth": 0.0, "elevation": 0.0, "radius": 1.0}})]}, load="p", **page("convolver"))
+        time.sleep(2)
+        ui, o = Interface(s), Operator(t, s)
+
+        def left():
+            x = audio.middle(s.capture(audio.padded(noise)))
+            return audio.rms_db(x[:, 0]) - audio.rms_db(x[:, 1])
+
+        check(abs(left()) < 3, "it does not start in the middle")
+        before = o.usable()
+        ui.click("SOFA", 1.5)
+        spins = [c for c in o.controls() if c["role"] == "spin button" and o.key(c) not in before]
+        check(len(spins) == 3, f"there are {len(spins)} numbers and not azimuth, elevation and radius")
+        for c, number in zip(spins, (90, 10, None)):
+            x, y, w, h = c["box"]
+            if number is None:
+                changed = o.operate(c)
+            else:
+                o.mouse(x + w / 3, y + h / 2)
+                s.run("xdotool", "key", "ctrl+a", "type", "--delay", "40", str(number))
+                s.run("xdotool", "key", "Tab")
+                changed = o.changes(2.5)
+                t.operated(o.handlers(), changed)
+            t.note(f"{number}: {changed}")
+        ui.click("Apply", 1.5)
+        t.operated(o.handlers(), o.changes(2))
+        side = left()
+        t.note(f"left {side:+.1f} dB")
+        check(side > 5, f"from 90 degrees the left side is {side:+.1f} dB louder")
+        t.proves("ConvolverSofaDialog: Azimuth", "ConvolverSofaDialog: Apply")
         s.stop()
 
 
@@ -730,7 +841,7 @@ def main_menu(t, name):
         time.sleep(2)
         choose("About Easy Effects", 2)
         check(any(n.startswith("Easy Effects 8") for n in ui.names()), f"the version is not shown: {ui.names()}")
-        t.proves(*(f"Main: {x}" for x in ("Shortcuts", "Usage guide", "Reset", "Reset Settings?", "About Easy Effects", "Quit")))
+        t.proves(*(f"Main: {x}" for x in ("Shortcuts", "Manual", "Reset", "Reset Settings?", "About Easy Effects", "Quit")))
 
 
 class Desktop:
