@@ -12,6 +12,39 @@ is the fastest and the easiest to repeat.
 None of them touches the audio, the settings or the screen of the person who
 runs them.
 
+## Everything with one command
+
+    util/tests/full.sh
+
+It works on a server without a screen or a sound card, for example from `cron`
+or over `ssh`, and needs no special permission. It builds Easy Effects twice,
+runs all the tests with both, measures, and removes what the tests started. The
+builds stay, to be faster the next time. The report is
+`test-results/full/report.html`, and the result is 0 only when every limit is met:
+
+| What | Limit | How it is measured |
+|---|---|---|
+| Tests that pass | All, except those of `known_failures.json`, that need a reason | `integration/run.py`, by category. Skipped tests and those that passed the second time are counted apart |
+| Code | 80 % of the lines | `gcov` |
+| What a user can do | 80 % | `measure.py`, see below |
+
+The code of the window is not in the 80 % of the lines, because `gcov` does not
+know QML. That is why the last one exists. `interface_handlers.py` finds in the
+source every control that answers to the user. For the build with coverage it
+also makes each one write to the log when it is used. So the report knows what
+the tests really operated, and nobody has to declare it. What is not a control,
+as the effects, the commands and the devices, is in `features.json`, with the
+tests that check it. There are four levels:
+
+| Level | Meaning | Counts |
+|---|---|---|
+| Not tested | No test operates it | No |
+| It runs | A test operates it without a crash | No |
+| It changes something | Its setting changes, the window shows something else, or the sound changes | Yes |
+| Its result is checked | A test compares the result with the right one | Yes |
+
+What needs real hardware, as Bluetooth, is listed apart and does not count.
+
 ## Integration tests
 
     cmake -B build -G Ninja -DENABLE_INTEGRATION_TESTS=ON && cmake --build build
@@ -27,7 +60,7 @@ Or without ctest, which is more convenient during development:
 They are not enabled by default because they take minutes and need more
 programs: `python3-numpy`, `pipewire`, `wireplumber` 0.5 or newer, and
 `dbus-daemon`. The interface tests also need `Xvfb`, `xdotool`, `python3-gi` and
-the Atspi introspection data. The emulated card of `headphones.*` needs a C compiler and the development files of PipeWire. With `bubblewrap` the tests do not share the lock
+the Atspi introspection data. The tray and the global shortcuts need `python3-dbus`, and the full screen `openbox`. The emulated card of `headphones.*` needs a C compiler and the development files of PipeWire. With `bubblewrap` the tests do not share the lock
 that LSP plugins use in all the programs of the user, which can stop them. Tests whose requirements or effect plugins are not
 installed are reported as skipped.
 
@@ -87,6 +120,12 @@ Most tests run in two modes. `nodes` uses one PipeWire node per effect, and
 | `manage_*`, `rename_impulse`, `import_*` | Presets, impulses, autoload and noise models are managed in the window |
 | `read_only_folder.*`, `deleted_folder.*` | Files that cannot be changed, or folders that disappear, do not end the application |
 | `window_and_commands` | Commands neither close the window that is open nor open the one that is closed |
+| `operate_effect.*`, `operate_preferences.*` | The mouse operates every control, and its setting changes |
+| `operate_streams.*`, `pipewire_page` | The volumes, the devices and the test signals of the window |
+| `list_of_effects`, `excluded_apps_dialog`, `search_lists.*`, `export_presets` | What a user does with the lists and dialogs |
+| `every_native_window.*`, `calf_windows` | The windows of the plugins open and close, many times, without stopping the application |
+| `shortcuts`, `global_shortcuts`, `tray_icon`, `main_menu`, `start_options` | Keys, tray, menu and options. `desktop.py` plays the part of the desktop |
+| `level_meter` | It shows the right loudness and does not change the sound |
 | `exclude_in_the_window.*` | The user can exclude and include every application, however it was put in the list |
 | `start_at_login` | The preference writes and removes the file that starts us with the session |
 | `autogain_references`, `autogain_reset` | Every way to measure the loudness reaches the target, and the history can be forgotten |
