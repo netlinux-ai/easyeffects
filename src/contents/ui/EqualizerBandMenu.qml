@@ -18,6 +18,7 @@
  */
 
 pragma ComponentBehavior: Bound
+import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import ee.ui

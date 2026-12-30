@@ -140,6 +140,9 @@ class Session:
                 subprocess.run([*os.environ["EE_DEBUGGER"].split(), "-p", str(inside[0]), "-batch", "-ex",
                                 "thread apply all backtrace 60"], stdin=subprocess.DEVNULL, stdout=f,
                                stderr=subprocess.DEVNULL, check=False)
+        if kind is not None and "DISPLAY" in self.env and shutil.which("import"):
+            subprocess.run(["import", "-window", "root", str(self.artifacts / "failed.png")], env=self.env, timeout=20,
+                           capture_output=True, check=False)
         try:
             for p in reversed(self.processes):
                 if p.poll() is None:

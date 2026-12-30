@@ -28,14 +28,14 @@ CATEGORIES = {
     "Microphone": "input_* audio_sharing microphone_* real_microphone* echo_canceller_output*",
     "Presets and files": "autoload* broken_presets* manage_* rename_* read_only* deleted_folder* import_* right_preset* "
                          "remembered* preset_added* community* old_version* equalizer_* export_presets",
-    "Window": "pages effect_pages* operate_* shortcuts global_shortcuts tray_icon main_menu pipewire_page every_saved* window_* native_windows* themes* "
+    "Window": "list_of_effects excluded_apps_dialog search_lists* every_native* pages effect_pages* operate_* shortcuts global_shortcuts tray_icon main_menu pipewire_page every_saved* window_* native_windows* themes* "
               "lists_change* hearing_test*",
     "Commands": "start_options local_server* command_line* second_instance without_display*",
     "Start, end and recovery": "start_* settings_survive* pipewire_restart* session_manager* ready_quickly* restart_after*",
     "Long and heavy use": "memory* audio_thread* start_repeatedly",
     "The tests themselves": "self_check*",
 }
-LEVELS = ("not tested", "it runs", "its setting changes", "its result is checked")
+LEVELS = ("not tested", "it runs", "it changes something", "its result is checked")
 
 
 def category(test):
@@ -56,13 +56,16 @@ def base(property_name):
 def controls(results, folder):
     """The level of every control of the window."""
     passed = [r for r in results if r["status"] == "pass"]
+    # What each test checks, besides what it tells itself. It counts only if the control was operated in that test
+    table = json.loads((Path(__file__).parent / "features.json").read_text())["Proofs"]
+    proofs = lambda r: {*r.get("proves", ()), *(x for p, names in table.items() if fnmatch.fnmatch(r["test"], p) for x in names)}
     rows = []
     for h in inventory(folder):
         who = [r for r in passed if h["id"] in r.get("interface", {})]
         changed = {base(c) for r in who for c in r["interface"][h["id"]]}
         names = {f'{h["file"]}: {h["label"]}', f'{h["file"]}.{h["object"]}'}
         writes = {base(w) for w in h["writes"]}
-        if any(names & set(r.get("proves", ())) for r in who):
+        if any(names & proofs(r) for r in who):
             level = 3
         elif changed and (writes & changed or not writes):
             level = 2
@@ -79,6 +82,8 @@ def features(results, machine):
         status[r["test"]].add(r["status"])
     rows = []
     for group, entries in json.loads((Path(__file__).parent / "features.json").read_text()).items():
+        if group == "Proofs":
+            continue
         for name, tests in entries.items() if isinstance(entries, dict) else ():
             row = {"group": group, "name": name, "level": 0, "why": ""}
             if isinstance(tests, dict) and "hardware" in tests:
@@ -161,6 +166,11 @@ def main():
     average = sum(share(g) for g in groups.values()) / len(groups)
     if share(every) < a.least:
         wrong.append(f"{share(every):.1f}% of the functionality is tested, less than {a.least:g}%")
+
+    unknown = {x for names in json.loads((Path(__file__).parent / "features.json").read_text())["Proofs"].values() for x in names} \
+        - {f'{h["file"]}: {h["label"]}' for h in window} - {f'{h["file"]}.{h["object"]}' for h in window}
+    if unknown:
+        wrong.append(f"features.json has controls that do not exist: {', '.join(sorted(unknown))}")
 
     crossed = [h["id"] for h in window if len(h["writes"]) == 1
                and (s := re.findall(r"(?:DB|Db\w*)\.(\w+)", h["shows"])) and h["writes"][0] not in s]

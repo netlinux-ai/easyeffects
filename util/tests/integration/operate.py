@@ -13,7 +13,7 @@ import numpy as np
 
 import audio
 from actions import EFFECT_PAGE, write_path
-from scenarios import EFFECTS, SOURCE, Interface, begin, test
+from scenarios import EFFECTS, OUTPUT, SINK, SOURCE, Interface, begin, last_preset, test
 from session import Failure, Skip, check, wait_for
 
 MARK = "INTERFACE-HANDLER"  # see interface_handlers.py. Only the builds for coverage have it
@@ -21,7 +21,7 @@ CHOICES = ("check box", "radio button")
 BUTTONS = ("button", "push button", "toggle button", "push button menu", "menu item")
 # They end the application, open another program or a window for files, or remove what is being tested.
 # All of them have a test of their own.
-LEAVE = re.compile(r"Quit|Close|(Remove|Delete|Import|Export|About|Add|Copy)\\b.*|Show native window|Usage guide|Presets|"
+LEAVE = re.compile(r"Quit|Close|(Remove|Delete|Import|Export|About|Add|Copy)\b.*|Show native window|Usage guide|Presets|"
                    r"Share audio|Effects|Output|Input|Players|Recorders|Toggle this effect|Hearing test|Impulses|Combine")
 
 # There is nothing else to choose until the user imports a noise model, that has a test of its own
@@ -39,10 +39,17 @@ class Operator:
         self.back = lambda: None  # to show again what a key may have closed
         self.saved = self.settings()
 
-    def controls(self):
-        self.program.stdin.write("\n")
+    def ask(self, what=""):
+        self.program.stdin.write(what + "\n")
         self.program.stdin.flush()
-        found = json.loads(self.program.stdout.readline())
+        return json.loads(self.program.stdout.readline())
+
+    def seen(self):
+        """All the texts that can be seen now. Interface.names also has those of lines that a list keeps for later."""
+        return {c["name"] for c in self.ask("everything")}
+
+    def controls(self):
+        found = self.ask()
         # A spin box is inside of another control that has its name. The same with the combo boxes
         inner = {c["path"].rsplit("/", 1)[0] for c in found if c["role"] in ("spin button", "combo box")}
         found = [c for c in found if c["path"] not in inner]
@@ -509,3 +516,149 @@ def start_options(t, name):
         s.start("--reset")
         wait_for("the settings to be reset", lambda: s.ask("get_global_bypass\n") == "2", 5)
         s.stop()
+
+
+def streams_setting(s, name, section="StreamOutputs"):
+    """A setting of the players, or of the recorders, as it is saved."""
+    text = s.read_settings().partition(f"[{section}]")[2].partition("\n[")[0]
+    found = re.search(rf"(?m)^{name}(?:\[.*?\])?=(.*)$", text)
+    return found[1] if found else ""
+
+
+@test(gui=True)
+def list_of_effects(t, name):
+    """The user adds effects from the menu, finds one by its name, turns it off and on, renames it and removes it."""
+    with t.session() as s:
+        begin(s, {"p": [("filter#0", {})]}, load="p", **{**page(""), "Window": {
+            **EFFECT_PAGE["Window"], "databaseAutosaveInterval": 1000}})
+        ui = Interface(s)
+        plugins = lambda: s.command("-s") and streams_setting(s, "plugins")
+        # The Equalizer is the only one that answers to these letters
+        ui.click("Add effect", 1.5)
+        # Only what can be seen now. The list keeps the lines that it does not show
+        o = Operator(t, s)
+        offered = lambda: [c["name"] for c in o.controls() if c["name"].startswith("Add ") and c["name"] != "Add effect"]
+        many = len(offered())
+        ui.type("Search", "equali")
+        s.run("xdotool", "key", "Return", "sleep", "1")
+        few = offered()
+        check(0 < len(few) < many - 3 and all("quali" in n for n in few), f"the search gives {few}")
+        ui.click("Add Equalizer", 1.5)
+        for _ in range(2):  # the first one only empties the search
+            s.run("xdotool", "key", "Escape", "sleep", "0.7")
+        wait_for("the new effect", lambda: plugins() == "filter#0,equalizer#0", 6)
+        wait_for("it to work", lambda: s.get_property("equalizer#0", "numBands").isdigit(), 6)
+
+        bypass = lambda: s.get_property("equalizer#0", "bypass")
+        for wanted in ("true", "false"):
+            ui.click("Toggle this effect", 0.7)  # the last one is that of the new effect
+            wait_for(f"bypass to be {wanted}", lambda: bypass() == wanted, 5)
+        row = next(c for c in o.controls() if c["role"] == "list item" and c["box"][1] > 300)
+        x, y, w, h = row["box"]
+        s.run("xdotool", "mousemove", str(x + w - 51), str(y + h // 2), "click", "1", "sleep", "0.8")
+        ui.click("Rename this effect", 1)
+        s.run("xdotool", "key", "ctrl+a", "type", "--delay", "40", "My tone")
+        s.run("xdotool", "key", "Return", "sleep", "1")
+        wait_for("the new name", lambda: "My tone" in ui.names(), 5)
+        ui.click("Remove this effect", 1)
+        wait_for("the effect to be removed", lambda: plugins() == "filter#0", 6)
+        s.check_log()
+        s.stop()
+
+
+@test(modes=("single",), gui=True)
+def excluded_apps_dialog(t, name):
+    """In the dialog an application is excluded by its name, and included again."""
+    with t.session() as s:
+        begin(s, StreamOutputs={**OUTPUT, "visiblePage": "streamsPage"},
+              Window={"visiblePage": "outputPage", "databaseAutosaveInterval": 1000})
+        ui, listed = Interface(s), lambda: streams_setting(s, "blocklist")
+        s.set_default("sink", "speakers")
+        ui.click("Players", first=True)
+        ui.click("Excluded apps", 1.5)
+        fields = [c for c in Operator(t, s).controls() if c["role"] in ("text", "entry")]
+        t.note(str(fields))
+        box = min(fields, key=lambda c: c["box"][1])["box"]
+        s.run("xdotool", "mousemove", str(box[0] + 60), str(box[1] + box[3] // 2), "click", "1", "sleep", "0.4",
+              "type", "--delay", "40", "private_player")
+        ui.click("Add to excluded applications", 1)
+        wait_for("the application in the list", lambda: listed() == "private_player", 6)
+        sound = s.root / "silence.wav"
+        audio.write(sound, np.zeros((audio.RATE * 60, 2)))
+        s.spawn(["pw-play", "-P", "{ node.name=private_player }", str(sound)], "private_player")
+        wait_for("it to play without effects", lambda: s.graph().targets_of("private_player") == ["speakers"])
+        time.sleep(1)
+        ui.click("More Actions", 1)  # the last one is in the row of the application
+        ui.click("Remove this app", 1)
+        ui.click("OK", 1)
+        wait_for("the empty list", lambda: listed() == "", 6)
+        wait_for("it to play with effects", lambda: s.graph().targets_of("private_player") == [SINK])
+        s.stop()
+
+
+@test(modes=("single",), gui=True, cases=("local", "community", "impulses"))
+def search_lists(t, name):
+    """The search field of a list leaves only what has the text in its name."""
+    kind = name.split(".")[1]
+    with t.session() as s:
+        for n in ("bright", "dark", "warm"):
+            if kind == "community":
+                (s.root / "data/easyeffects/output/Package").mkdir(parents=True, exist_ok=True)
+                s.write_preset(f"Package/{n}", [])
+            elif kind == "local":
+                s.write_preset(n, [])
+            else:
+                s.write_impulse(n, np.full((480, 2), 0.1))
+        begin(s, {"p": [("convolver#0", {})]} if kind == "impulses" else {}, load="p" if kind == "impulses" else None,
+              **EFFECT_PAGE, Presets={"visiblePresetSheetPage": f"{kind}Page"} if kind != "impulses" else {})
+        ui = Interface(s)
+        ui.click("Impulses" if kind == "impulses" else "Presets", 2)
+        o = Operator(t, s)
+        shown = lambda: {n for n in ("bright", "dark", "warm") if n in o.seen()}
+        if kind == "community":
+            ui.click("Community", 1)
+            ui.click("Refresh", 1)
+        wait_for("the whole list", lambda: len(shown()) == 3, 5)
+        for text, wanted in (("ar", {"dark", "warm"}), ("DARK", {"dark"}), ("", {"bright", "dark", "warm"})):
+            ui.type("Search", text) if text else s.run("xdotool", "key", "ctrl+a", "BackSpace")
+            s.run("xdotool", "key", "Return", "sleep", "0.7")
+            check(shown() == wanted, f"{text!r} finds {shown()}")
+        if kind == "community":
+            ui.click("dark", 1.5)
+            check(last_preset(s) == "dark", f"the preset was not loaded, it is {last_preset(s)!r}")
+        s.check_log()
+        s.stop()
+
+
+NATIVE = [e for e in EFFECTS if (Path(__file__).parents[3] / "src/contents/ui").exists() and "Show native window" in next(
+    (p.read_text() for p in (Path(__file__).parents[3] / "src/contents/ui").glob("*.qml")
+     if p.stem.lower() == e.replace("_", "")), "")]
+
+
+@test(modes=("single",), gui=True, cases=("1", "2", "3"))
+def every_native_window(t, name):
+    """The button of each effect opens the window of its plugin."""
+    failed = []
+    with t.session() as s:
+        effects = NATIVE[int(name[-1]) - 1::3]
+        if not effects:
+            raise Skip("the source code is not here")
+        begin(s, {**{e: [(f"{e}#0", EFFECTS.get(e, {}))] for e in effects}, "none": []}, **{
+            **EFFECT_PAGE, "NativePluginWindow": {"showNativePluginUi": True}})
+        ui = Interface(s)
+        ours = ("", "Easy Effects", "Update notification")
+        windows = lambda: [w for w in (s.run("xdotool", "getwindowname", i, check=False).stdout.strip() for i in s.run(
+            "xdotool", "search", "--onlyvisible", "--name", ".", check=False).stdout.split()) if w not in ours]
+        for e in effects:
+            s.load_preset(e)
+            time.sleep(1)
+            ui.click("Show native window", 0.5)
+            try:
+                wait_for("the window", windows, 6)
+            except Failure:
+                failed.append(e)
+            s.load_preset("none")
+            wait_for("the window to close", lambda: not windows(), 6)
+        t.proves(*(f"{''.join(x.capitalize() for x in e.split('_'))}: Show native window" for e in effects if e not in failed))
+        s.stop()
+    check(not failed, f"no window for {', '.join(failed)}")

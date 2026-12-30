@@ -40,7 +40,7 @@ KINDS = {"spin button", "combo box", "check box", "button", "push button", "togg
          "list item", "radio button", "menu item", "text", "entry", "page tab"}
 
 
-def tree(node, path=(), named="", depth=0):
+def tree(node, everything=False, path=(), named="", depth=0):
     """The controls that can be used now: what they are, their name, where they are, and the name of what is around."""
     if node is None or depth > 45:
         return
@@ -48,7 +48,7 @@ def tree(node, path=(), named="", depth=0):
         states, role, name = node.get_state_set(), node.get_role_name(), node.get_name() or ""
         if depth > 2 and not states.contains(Atspi.StateType.SHOWING):
             return
-        if role in KINDS:
+        if role in KINDS or (everything and name):
             b = Atspi.Component.get_extents(node, Atspi.CoordType.SCREEN)
             if b.width > 0 and b.height > 0:
                 yield {"path": "/".join(map(str, path)), "role": role, "name": name, "around": named,
@@ -62,12 +62,12 @@ def tree(node, path=(), named="", depth=0):
             child = node.get_child_at_index(i)
         except Exception:
             continue
-        yield from tree(child, (*path, i), name or named, depth + 1)
+        yield from tree(child, everything, (*path, i), name or named, depth + 1)
 
 
 if sys.argv[1] == "serve":
-    for _ in sys.stdin:
-        print(json.dumps(list(tree(Atspi.get_desktop(0)))), flush=True)
+    for line in sys.stdin:
+        print(json.dumps(list(tree(Atspi.get_desktop(0), line.strip() == "everything"))), flush=True)
 elif sys.argv[1] == "list":
     print("\n".join(n for n, _ in controls()))
 elif sys.argv[2:3] != [""]:
