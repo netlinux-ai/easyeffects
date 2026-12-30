@@ -200,6 +200,8 @@ class Operator:
                 continue
             if c["role"] in ("text", "entry") or REPEATED.search(c["name"]):
                 continue
+            if c["role"] == "list item" and not c["name"] and c["box"][3] > 100:  # a group with other controls inside
+                continue
             self.done.add(k)
             # What was operated before may have moved, hidden or disabled it, or closed the menu where it is
             c = self.find(k)

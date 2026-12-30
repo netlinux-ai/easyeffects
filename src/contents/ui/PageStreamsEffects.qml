@@ -936,6 +936,9 @@ Kirigami.Page {
                     onTriggered: {
                         leftValue = footerLevelTimer.leftValue;
                         rightValue = footerLevelTimer.rightValue;
+
+                        // Otherwise the label would never go down to silence
+                        footerLevelTimer.updateOutputLevelMeterAndSaturation();
                     }
                 }
 
@@ -1023,6 +1026,13 @@ Kirigami.Page {
 
                     onRunningChanged: {
                         pageStreamsEffects.pipelineInstance.setUpdateLevelMeters(running);
+
+                        if (!running) {
+                            leftValue = sampleTimer.leftValue = pageStreamsEffects.minLeftLevel;
+                            rightValue = sampleTimer.rightValue = pageStreamsEffects.minRightLevel;
+
+                            updateOutputLevelMeterAndSaturation();
+                        }
                     }
 
                     onCssFontColorChanged: {
