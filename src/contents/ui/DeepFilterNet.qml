@@ -112,7 +112,7 @@ Kirigami.ScrollablePage {
 
             Controls.ToolTip {
                 text: monoProcessing.description
-                visible: monoProcessing.visible && (monoProcessing.hovered || monoProcessing.activeFocus)
+                visible: monoProcessing.visible && (monoProcessing.hovered || monoProcessing.visualFocus)
                 delay: Kirigami.Units.toolTipDelay
                 width: Math.min(implicitWidth, Kirigami.Units.gridUnit * 30)
             }

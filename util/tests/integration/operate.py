@@ -37,7 +37,7 @@ class Operator:
         self.program = subprocess.Popen([sys.executable, str(Path(__file__).parent / "interface.py"), "serve"], env=s.env,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         s.processes.append(self.program)
-        self.done, self.silent, self.lost, self.worked = set(), [], [], 0
+        self.done, self.silent, self.lost, self.worked, self.choices = set(), [], [], 0, 0
         self.position = 0
         self.back = lambda: False  # to show again what a key may have closed
         self.saved = self.settings()
@@ -125,9 +125,15 @@ class Operator:
         names = [i["name"] for i in found]
         if number is None:
             number = (names.index(c["name"]) + 1) % len(found) if c["name"] in names else 0
-        there = number < len(found)
-        self.act(found[number if there else -1])
-        return there
+        self.choices = len(found)
+        if number < len(found):
+            self.act(found[number])
+            return True
+        self.press("Escape")
+        if choices():
+            self.mouse(x + w / 2, y + h / 2)
+            time.sleep(0.4)
+        return False
 
     def act(self, c):
         x, y, w, h = c["box"]
@@ -193,6 +199,8 @@ class Operator:
             changed = self.operate(c, before)
             if before is None:
                 continue
+            if c["role"] == "combo box":
+                time.sleep(0.5)  # the list needs a moment to disappear
 
             def again(k=k):
                 self.back()
@@ -204,12 +212,13 @@ class Operator:
             new = self.usable() - before - self.done
             if new and depth < 3:
                 deeper(new)
-            if c["role"] == "combo box":  # another choice may show other controls
-                for n in range(1, 4):
+            if c["role"] == "combo box":  # another choice may show other controls. The long lists never do
+                for n in range(1, self.choices if self.choices <= 4 else 0):
                     if not (x := self.find(k)) or not self.choose(x, n):
                         break
                     changed = self.changes()
                     self.t.operated(self.handlers(), changed)
+                    time.sleep(0.5)
                     if (new := self.usable() - before - self.done) and depth < 3:
                         deeper(new)
             if c["role"] == "combo box" and before - self.usable() - {k} and (x := self.find(k)):
