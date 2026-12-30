@@ -25,8 +25,20 @@ for program in cmake ninja rsync gcovr Xvfb xdotool pipewire wireplumber python3
 done
 [ -z "${missing:-}" ] || { echo "missing programs:$missing" >&2; exit 2; }
 
+exec 9> "$out/lock"
+flock -n 9 || { echo "another run is using $out" >&2; exit 2; }
 work=$(mktemp -d "$out/w.XXXX")
-trap 'kill $(jobs -p) 2> /dev/null || true; wait; rm -rf "$work"' EXIT INT TERM
+
+# Everything that was started ends with this script, also the compilers when it is interrupted
+end_children() {
+  local child
+  for child in $(pgrep -P "$1"); do
+    end_children "$child"
+    kill "$child" 2> /dev/null || true
+  done
+}
+trap 'trap - EXIT; end_children $$; wait; rm -rf "$work"' EXIT
+trap 'exit 130' INT TERM
 
 say() { echo "$(date +%T) $*"; }
 
