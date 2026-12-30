@@ -7,7 +7,7 @@
 # settings, and removes them at the end. The result is 0 only when every limit is met. See README.md for the programs that
 # it needs, and gcovr.
 #
-#   JOBS=4             how many tests run at the same time
+#   JOBS=3             how many tests run at the same time with each of the two versions
 #   LEAST=80           least coverage of the lines and of what a user can do, in %
 #   RETRIES=1          how often a failed test is repeated. The report tells which ones needed it
 #   RUN="nice -n 15"   a command that starts everything else, to be gentle with a shared computer
@@ -15,7 +15,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)
 out=$(mkdir -p "${1:-$root/test-results/full}" && cd "${1:-$root/test-results/full}" && pwd)
-jobs=${JOBS:-$(($(nproc) / 2 > 0 ? $(nproc) / 2 : 1))}
+jobs=${JOBS:-$(($(nproc) / 3 > 0 ? $(nproc) / 3 : 1))}
 read -ra run <<< "${RUN:-}"
 read -ra options <<< "${CMAKE_OPTIONS:-}"
 command -v ccache > /dev/null && options+=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
@@ -40,13 +40,18 @@ build() { # NAME SOURCE OPTIONS...
     { grep -m5 -A3 -i "error" "$out/$name.log" >&2; echo "the build failed, see $out/$name.log" >&2; exit 2; }
 }
 
-suite() { # NAME
-  say "testing the $1 version"
-  rm -rf "$out/results-$1"
+# These measure time, so nothing else may run next to them
+alone=("audio_thread_pauses*" "continuous*" "second_player" "small_blocks*" "window_load*" "video_clock*" "late_channel*"
+  "channels_together*" "memory*" "pause_and_resume*" "same_sound_after_pause*")
+
+suite() { # NAME PART JOBS ARGUMENTS...
+  local name=$1 part=$2 many=$3
+  shift 3
+  rm -rf "$out/results-$name-$part"
   # A test that fails does not end this script. The measurement tells about it
-  "${run[@]}" "$root/util/tests/integration/run.py" --binary "$out/$1/src/easyeffects" --workdir "$work" -j "$jobs" \
-    --artifacts "$out/results-$1" --retries "${RETRIES:-1}" > "$out/results-$1.txt" 2>&1 || true
-  tail -1 "$out/results-$1.txt"
+  "${run[@]}" "$root/util/tests/integration/run.py" --binary "$out/$name/src/easyeffects" --workdir "$work" -j "$many" \
+    --artifacts "$out/results-$name-$part" --retries "${RETRIES:-1}" "$@" > "$out/results-$name-$part.txt" 2>&1 || true
+  say "$name version, $part: $(tail -1 "$out/results-$name-$part.txt")"
 }
 
 # The interface of the version for coverage tells which controls were operated, so it is made from a marked copy
@@ -67,9 +72,13 @@ say "unit tests"
 "${run[@]}" ctest --test-dir "$out/coverage" -LE integration > /dev/null 2>&1 || true
 grep "tests passed" "$out/unit.txt"
 
-# One after the other. Together they would disturb the tests that measure time
-suite normal
-suite coverage
+say "testing both versions at the same time"
+suite normal most "$jobs" --exclude "${alone[@]}" &
+suite coverage most "$jobs" --exclude "${alone[@]}" &
+wait
+say "testing what measures time, with nothing else running"
+suite normal time "${QUIET_JOBS:-2}" "${alone[@]}"
+suite coverage time "${QUIET_JOBS:-2}" "${alone[@]}"
 
 say "measuring"
 (cd "$out/source" && "${run[@]}" gcovr -r . --object-directory "$out/coverage" --filter src/ --exclude ".*easyeffects_db.*" \
@@ -78,7 +87,7 @@ say "measuring"
   { tail -5 "$out/gcovr.log" >&2; exit 2; }
 
 result=0
-python3 "$root/util/tests/measure.py" --results "$out/results-normal/results.json" --marked "$out/results-coverage/results.json" \
+python3 "$root/util/tests/measure.py" --results "$out"/results-normal-*/results.json --marked "$out"/results-coverage-*/results.json \
   --code "$out/code.json" ${MACHINE:+--machine "$MACHINE"} --least "${LEAST:-80}" --html "$out/report.html" --missing \
   > "$out/report.txt" || result=1
 sed '/^Not tested$/,/^\(BELOW\|Everything\)/{/^\(BELOW\|Everything\)/!d}' "$out/report.txt"

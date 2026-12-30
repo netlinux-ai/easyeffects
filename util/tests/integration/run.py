@@ -132,6 +132,7 @@ def main():
     p.add_argument("--retries", type=int, default=0,
                    help="repeat a failed test. For slow builds, where the machine can lose audio blocks")
     p.add_argument("--keep", action="store_true", help="also keep the artifacts of the tests that pass")
+    p.add_argument("--exclude", nargs="+", default=[], metavar="PATTERN", help="do not run the tests that match")
     p.add_argument("--list", action="store_true")
     a = p.parse_args()
 
@@ -147,6 +148,8 @@ def main():
     selected = []
     for name, function, modes in scenarios.cases():
         if a.patterns and not any(fnmatch.fnmatch(name, x) for x in a.patterns):
+            continue
+        if any(fnmatch.fnmatch(name, x) for x in a.exclude):
             continue
         selected += [(name, function, m) for m in modes if a.mode in (m, "both")]
 

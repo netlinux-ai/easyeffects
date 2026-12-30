@@ -45,8 +45,8 @@ def category(test):
     return max(fits, key=best) if fits else None
 
 
-def load(path):
-    return json.loads(Path(path).read_text())["results"]
+def load(paths):
+    return [r for p in paths for r in json.loads(Path(p).read_text())["results"]]
 
 
 def base(property_name):
@@ -107,8 +107,8 @@ def features(results, machine):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--results", required=True, help="results.json of the normal build. It decides what passes")
-    p.add_argument("--marked", help="results.json of the build for coverage. Default: the same")
+    p.add_argument("--results", required=True, nargs="+", help="results.json of the normal build, one or several. It decides what passes")
+    p.add_argument("--marked", nargs="+", help="results.json of the build for coverage. Default: the same")
     p.add_argument("--code", help="the file of gcovr --json-summary")
     p.add_argument("--machine", help='what passes in virtual machines, as {"test": true}')
     p.add_argument("--known", help="failures that are known, as {\"test.mode\": \"reason\"}",
