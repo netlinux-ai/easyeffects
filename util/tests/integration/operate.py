@@ -172,7 +172,21 @@ class Operator:
         return {self.key(x) for x in self.controls() if x["enabled"]}
 
     def find(self, key):
-        return next((x for x in self.controls() if self.key(x) == key and x["enabled"]), None)
+        """The control as it is now. It also keeps what else could be used at this moment, because looking takes time."""
+        found = [(self.key(x), x) for x in self.controls() if x["enabled"]]
+        self.around = {k for k, _ in found}
+        return next((x for k, x in found if k == key), None)
+
+    def appeared(self, before, c):
+        """What can be used now, and could not before. The list of a combo box does not belong to the page."""
+        new = self.usable() - before - self.done
+        if c["role"] != "combo box":
+            return new
+        items = {k for k in new if k[0] == "list item"}
+        if items and (x := self.find(min(items, key=lambda k: int(k[3].rsplit("/", 1)[1])))):
+            self.act(x)  # it is still open
+            time.sleep(0.6)
+        return new - items
 
     def everything(self, depth=0, only=None, area=(0, 0), reopen=None, leave=LEAVE):
         """Operate everything that can be used, and what appears or is enabled because of that."""
@@ -195,7 +209,7 @@ class Operator:
             if c is None:
                 self.lost.append(f"{k[0]} {k[1] or k[2]!r}")
                 continue
-            before = self.usable() if c["role"] not in ("spin button", "slider") else None
+            before = self.around if c["role"] not in ("spin button", "slider") else None
             changed = self.operate(c, before)
             if before is None:
                 continue
@@ -209,7 +223,7 @@ class Operator:
 
             deeper = lambda new: self.everything(depth + 1, new, reopen=again if c["role"] in BUTTONS + CHOICES and not changed
                                                  else None, leave=leave)
-            new = self.usable() - before - self.done
+            new = self.appeared(before, c)
             if new and depth < 3:
                 deeper(new)
             if c["role"] == "combo box":  # another choice may show other controls. The long lists never do
@@ -219,7 +233,7 @@ class Operator:
                     changed = self.changes()
                     self.t.operated(self.handlers(), changed)
                     time.sleep(0.5)
-                    if (new := self.usable() - before - self.done) and depth < 3:
+                    if (new := self.appeared(before, c)) and depth < 3:
                         deeper(new)
             if c["role"] == "combo box" and before - self.usable() - {k} and (x := self.find(k)):
                 self.choose(x, 0)  # what the last choice hides is still to be operated
