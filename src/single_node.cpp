@@ -25,6 +25,7 @@
 #include <spa/param/latency-utils.h>
 #include <spa/param/param.h>
 #include <spa/param/props.h>
+#include <spa/pod/iter.h>
 #include <spa/pod/builder.h>
 #include <algorithm>
 #include <chrono>
@@ -154,31 +155,91 @@ SingleNode::SingleNode(pw_core* core, pw_thread_loop* loop) : loop(loop) {
 
   auto info = audio_format();
 
-  std::array<float, 2U> volumes = {1.0F, 1.0F};
-  std::array<uint32_t, 2U> map = {SPA_AUDIO_CHANNEL_FL, SPA_AUDIO_CHANNEL_FR};
+  volume_in_use = DbMain::activateMonitorChannelVolumes();
 
   std::array<const spa_pod*, 3U> params{};
 
   params[0] = spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &info);
   params[1] = spa_format_audio_raw_build(&b, SPA_PARAM_Format, &info);
 
-  spa_pod_frame frame{};
-
-  spa_pod_builder_push_object(&b, &frame, SPA_TYPE_OBJECT_Props, SPA_PARAM_Props);
-  spa_pod_builder_prop(&b, SPA_PROP_volume, 0);
-  spa_pod_builder_float(&b, 1.0F);
-  spa_pod_builder_prop(&b, SPA_PROP_mute, 0);
-  spa_pod_builder_bool(&b, false);
-  spa_pod_builder_prop(&b, SPA_PROP_channelVolumes, 0);
-  spa_pod_builder_array(&b, sizeof(float), SPA_TYPE_Float, volumes.size(), volumes.data());
-  spa_pod_builder_prop(&b, SPA_PROP_channelMap, 0);
-  spa_pod_builder_array(&b, sizeof(uint32_t), SPA_TYPE_Id, map.size(), map.data());
-
-  params[2] = static_cast<const spa_pod*>(spa_pod_builder_pop(&b, &frame));
+  params[2] = build_props(&b);
 
   if (pw_filter_connect(filter, PW_FILTER_FLAG_RT_PROCESS, params.data(), params.size()) != 0) {
     util::warning("single node: cannot connect to PipeWire");
   }
+}
+
+auto SingleNode::build_props(spa_pod_builder* b) const -> const spa_pod* {
+  std::array<float, 2U> volumes = {channel_volumes[0], channel_volumes[1]};
+  std::array<uint32_t, 2U> map = {SPA_AUDIO_CHANNEL_FL, SPA_AUDIO_CHANNEL_FR};
+
+  spa_pod_frame frame{};
+
+  spa_pod_builder_push_object(b, &frame, SPA_TYPE_OBJECT_Props, SPA_PARAM_Props);
+  spa_pod_builder_prop(b, SPA_PROP_volume, 0);
+  spa_pod_builder_float(b, volume);
+  spa_pod_builder_prop(b, SPA_PROP_mute, 0);
+  spa_pod_builder_bool(b, mute);
+  spa_pod_builder_prop(b, SPA_PROP_channelVolumes, 0);
+  spa_pod_builder_array(b, sizeof(float), SPA_TYPE_Float, volumes.size(), volumes.data());
+  spa_pod_builder_prop(b, SPA_PROP_channelMap, 0);
+  spa_pod_builder_array(b, sizeof(uint32_t), SPA_TYPE_Id, map.size(), map.data());
+
+  return static_cast<const spa_pod*>(spa_pod_builder_pop(b, &frame));
+}
+
+void SingleNode::read_props(const spa_pod* param) {
+  if (!spa_pod_is_object_type(param, SPA_TYPE_OBJECT_Props)) {
+    return;
+  }
+
+  bool changed = false;
+
+  const spa_pod_prop* prop = nullptr;
+
+  SPA_POD_OBJECT_FOREACH(reinterpret_cast<const spa_pod_object*>(param), prop) {
+    if (prop->key == SPA_PROP_volume) {
+      if (float v = 0.0F; spa_pod_get_float(&prop->value, &v) == 0 && std::isfinite(v)) {
+        volume = v;
+        changed = true;
+      }
+    } else if (prop->key == SPA_PROP_mute) {
+      if (bool v = false; spa_pod_get_bool(&prop->value, &v) == 0) {
+        mute = v;
+        changed = true;
+      }
+    } else if (prop->key == SPA_PROP_channelVolumes) {
+      std::array<float, SPA_AUDIO_MAX_CHANNELS> v{};
+
+      const auto n = spa_pod_copy_array(&prop->value, SPA_TYPE_Float, v.data(), v.size());
+
+      if (n > 0U && std::isfinite(v[0]) && std::isfinite(v[1])) {
+        channel_volumes[0] = v[0];
+        channel_volumes[1] = n > 1U ? v[1] : v[0];
+        changed = true;
+      }
+    }
+  }
+
+  if (!changed) {
+    return;
+  }
+
+  // The others want to know the new volume
+
+  std::array<uint8_t, 1024U> buffer{};
+
+  spa_pod_builder b{};
+
+  spa_pod_builder_init(&b, buffer.data(), buffer.size());
+
+  const auto* props = build_props(&b);
+
+  pw_filter_update_params(filter, nullptr, &props, 1);
+}
+
+void SingleNode::use_volume(const bool& state) {
+  volume_in_use = state;
 }
 
 SingleNode::~SingleNode() {
@@ -215,6 +276,10 @@ void SingleNode::on_param_changed(void* userdata, void* port_data, uint32_t id, 
 
   if (port_data == nullptr && id == SPA_PARAM_PortConfig && param != nullptr) {
     static_cast<SingleNode*>(userdata)->add_ports_later(0);
+  }
+
+  if (port_data == nullptr && id == SPA_PARAM_Props && param != nullptr) {
+    static_cast<SingleNode*>(userdata)->read_props(param);
   }
 }
 
@@ -456,6 +521,27 @@ void SingleNode::on_process(void* userdata, spa_io_position* position) {
 
   read(self->in[0], self->buffers[0]);
   read(self->in[1], self->buffers[1]);
+
+  for (size_t c = 0U; c < 2U; c++) {
+    const auto gain =
+        !self->volume_in_use ? 1.0F : (self->mute ? 0.0F : self->volume.load() * self->channel_volumes[c].load());
+
+    auto& last = self->last_gain[c];
+
+    if (gain == 1.0F && last == 1.0F) {
+      continue;
+    }
+
+    // It changes little by little, otherwise there would be a click
+
+    const auto step = (gain - last) / static_cast<float>(n_samples);
+
+    for (size_t n = 0U; n < n_samples; n++) {
+      self->buffers[c][n] *= last + (step * static_cast<float>(n + 1U));
+    }
+
+    last = gain;
+  }
 
   std::span<float> left_in(self->buffers[0]);
   std::span<float> right_in(self->buffers[1]);

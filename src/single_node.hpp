@@ -26,6 +26,7 @@
 #include <spa/utils/hook.h>
 #include <sys/types.h>
 #include <array>
+#include <atomic>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -83,6 +84,13 @@ class SingleNode {
 
   void release_probe(const PluginBase* plugin);
 
+  /**
+   * Whether the volume of our sink changes the sound. Only the applications
+   * outside of ours know this volume, so we must not set it through the
+   * server. It would wait for us, while we are waiting for it.
+   */
+  void use_volume(const bool& state);
+
  private:
   struct Port {
     filter_port::State state;
@@ -120,6 +128,21 @@ class SingleNode {
   std::array<std::vector<float>, 4U> buffers;
 
   std::array<std::vector<float>, 2U> probe_buffers;
+
+  // The volume of our sink, as the desktop or another application set it
+
+  std::atomic<bool> volume_in_use = false;
+  std::atomic<bool> mute = false;
+
+  std::atomic<float> volume = 1.0F;
+
+  std::array<std::atomic<float>, 2U> channel_volumes = {1.0F, 1.0F};
+
+  std::array<float, 2U> last_gain = {1.0F, 1.0F};  // audio thread only
+
+  auto build_props(spa_pod_builder* b) const -> const spa_pod*;
+
+  void read_props(const spa_pod* param);
 
   auto add_port(pw_direction direction, const std::string& name, const char* channel) -> Port*;
 

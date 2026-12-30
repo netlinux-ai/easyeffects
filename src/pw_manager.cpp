@@ -570,9 +570,18 @@ Manager::Manager(QObject* parent)
         }
 
         connect(db::Manager::self().main, &DbMain::activateMonitorChannelVolumesChanged, this, [this] {
+          // Our own node can not be changed through the server. It would wait for us, while we are waiting for it.
+
+          if (auto* single_node = SingleNode::self(); single_node != nullptr) {
+            single_node->use_volume(DbMain::activateMonitorChannelVolumes());
+          }
+
           lock();
 
-          node_manager.setMonitorChannelVolumes(ee_sink_node.serial, DbMain::activateMonitorChannelVolumes());
+          if (!SingleNode::enabled()) {
+            node_manager.setMonitorChannelVolumes(ee_sink_node.serial, DbMain::activateMonitorChannelVolumes());
+          }
+
           node_manager.setMonitorChannelVolumes(ee_source_node.serial, DbMain::activateMonitorChannelVolumes());
 
           sync_wait_unlock();

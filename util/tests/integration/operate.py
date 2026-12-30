@@ -211,10 +211,13 @@ class Operator:
                     self.t.operated(self.handlers(), changed)
                     if (new := self.usable() - before - self.done) and depth < 3:
                         deeper(new)
-            elif c["role"] in CHOICES and changed:
+            if c["role"] == "combo box" and before - self.usable() - {k} and (x := self.find(k)):
+                self.choose(x, 0)  # what the last choice hides is still to be operated
+                self.changes()
+            if c["role"] in CHOICES and changed:
                 self.act(self.find(k) or c)  # as it was, because it may hide or disable other controls
                 self.t.operated(self.handlers(), self.changes())
-            elif new and c["role"] in BUTTONS + CHOICES and new & self.usable():
+            elif c["role"] in BUTTONS + CHOICES and new & self.usable():
                 self.press("Escape")
                 time.sleep(0.4)
                 if c["role"] in CHOICES and new & self.usable() and (x := self.find(k)):
@@ -261,7 +264,7 @@ def operate_effect(t, name):
 @test(modes=("single",), gui=True)
 def choose_noise_model(t, name):
     """The user can choose a model of their own in Noise Reduction, also the first time, and go back to the standard."""
-    with t.session(screen="1500x1500") as s:
+    with t.session(screen="1500x3000") as s:
         folder = s.root / "data/easyeffects/rnnoise"
         folder.mkdir(parents=True)
         for n in ("mine", "other"):
@@ -317,8 +320,7 @@ def operate_preferences(t, name):
                 ui.click("Preferences", 2)
                 enlarge()
                 time.sleep(0.7)
-            if o.usable() <= before:  # it shows another page
-                ui.click(chosen, 0.7)
+                ui.click(chosen, 1)
 
         o.back = back
         o.everything(1, {o.key(c) for c in o.controls()} - before)
@@ -391,7 +393,7 @@ def pipewire_page(t, name):
 @test(modes=("single",), gui=True)
 def test_signals(t, name):
     """The test signals sound as chosen in the window: the channel, the waveform and the frequency."""
-    with t.session(screen="1500x1500") as s:
+    with t.session(screen="1500x3000") as s:
         begin(s, **page(""))
         time.sleep(1)
         ui = Interface(s)
@@ -445,12 +447,14 @@ def test_signals(t, name):
 @test(modes=("single",), gui=True)
 def choose_devices(t, name):
     """The devices that the user chooses in the window are the ones that are used."""
-    with t.session(screen="1500x1500") as s:
+    with t.session(screen="1500x3000") as s:
         s.add_device("mic", "Audio/Source/Virtual")
         s.add_device("mic2", "Audio/Source/Virtual")
         s.add_device("headphones")
         s.set_default("source", "mic")
-        begin(s, **{**page(""), "EffectsPipelines": {"enableInputPipeline": True}})
+        begin(s, **{**page(""), "EffectsPipelines": {"enableInputPipeline": True},
+                    "StreamOutputs": {**page("")["StreamOutputs"], "useDefaultOutputDevice": True}})
+        s.set_default("sink", "speakers")
         s.play(np.tile(audio.stereo(audio.tone(1000, 2, -20)), (60, 1)))
         wait_for("the player", lambda: s.graph().reaches("test_player", "speakers"))
         time.sleep(1)
@@ -480,13 +484,62 @@ def choose_devices(t, name):
         s.stop()
 
 
+@test(gui=True)
+def volume_of_our_sink(t, name):
+    """The volume of Easy Effects Sink, as the desktop changes it, is heard only when the user wants that. The switch in
+    the preferences changes it at once. With a single node it stopped the application forever."""
+    with t.session(screen="1500x3000") as s:
+        begin(s, **page(""))
+        s.play(np.tile(audio.stereo(audio.tone(1000, 2, -20)), (60, 1)))
+        wait_for("the player", lambda: s.graph().reaches("test_player", "speakers"))
+        sink = str(s.graph().node(SINK)["id"])
+
+        def heard():
+            time.sleep(0.6)
+            with s.record("speakers") as r:
+                time.sleep(1)
+            x = audio.middle(r.samples)
+            return [round(audio.peak_db(x[:, c]) + 20, 1) for c in (0, 1)]
+
+        def expect(left, right, what):
+            found = heard()
+            check(all(abs(a - b) < 0.3 or (a < -80 and b < -80) for a, b in zip(found, (left, right))),
+                  f"{what}: {found} dB instead of {left}, {right}")
+
+        def volume(props):
+            s.run("pw-cli", "set-param", sink, "Props", props)
+
+        expect(0, 0, "at the start")
+        volume("{ channelVolumes: [ 0.5, 0.1 ] }")
+        expect(0, 0, "the volume is not to be used")
+        ui = Interface(s)
+        ui.click("More Actions", first=True)
+        ui.click("Preferences", 2)
+        for w in s.run("xdotool", "search", "--onlyvisible", "--name", ".").stdout.split():
+            if s.run("xdotool", "getwindowname", w).stdout.strip() != "Easy Effects":
+                s.run("xdotool", "windowsize", w, "1000", "2900", check=False)
+        ui.click("Audio", 1)
+        ui.click("Activate monitor channel volumes", 1.5)
+        check(s.ask("get_global_bypass\n") == "2", "it does not answer anymore")
+        expect(-6, -20, "with another volume")
+        volume("{ mute: true }")
+        expect(-200, -200, "mute")
+        volume("{ mute: false, channelVolumes: [ 1.0, 1.0 ] }")
+        expect(0, 0, "with the normal volume")
+        volume("{ channelVolumes: [ 0.5, 0.5 ] }")
+        ui.click("Activate monitor channel volumes", 1.5)
+        expect(0, 0, "it is not to be used again")
+        t.proves("PreferencesSheet: Activate monitor channel volumes")
+        s.stop()
+
+
 @test(modes=("single",), gui=True)
 def main_buttons(t, name):
     """The buttons of the main window: pages, all the effects on and off, sharing, monitoring and the list of effects."""
-    with t.session() as s:
+    with t.session(screen="1500x3000") as s:
         s.add_device("mic", "Audio/Source/Virtual")
         s.set_default("source", "mic")
-        begin(s, {"p": [("equalizer#0", {})]}, load="p", **{**page("equalizer"), "EffectsPipelines": {"enableInputPipeline": True}})
+        begin(s, {"p": [("equalizer#0", EFFECTS["equalizer"])]}, load="p", **{**page("equalizer"), "EffectsPipelines": {"enableInputPipeline": True}})
         time.sleep(1.5)
         o = Operator(t, s)
 
@@ -527,8 +580,8 @@ def main_buttons(t, name):
 @test(modes=("single",), gui=True)
 def presets_window(t, name):
     """The pages of the presets, loading one from its menu, cancelling a new name, the preset for other devices, closing."""
-    with t.session() as s:
-        begin(s, {"one": [("equalizer#0", {})], "two": []}, load="two",
+    with t.session(screen="1500x3000") as s:
+        begin(s, {"one": [("equalizer#0", EFFECTS["equalizer"])], "two": []}, load="one",
               **{**page(""), "Presets": {"visiblePresetSheetPage": "localPage"}})
         time.sleep(1.5)
         ui, o = Interface(s), Operator(t, s)
@@ -536,11 +589,11 @@ def presets_window(t, name):
         for text in ("Community", "Autoload", "Local"):
             c = next(c for c in o.controls() if c["name"] == text)
             check("visiblePresetSheetPage" in o.operate(c), f"{text} is not shown")
-        ui.click("More Actions", 1, first=True)
-        check(s.ask("get_last_loaded_preset:output\n") == "two", "another preset is in use")
+        ui.click("More Actions", 1)  # of the last preset
+        check(s.ask("get_last_loaded_preset:output\n") == "one", "another preset is in use")
         ui.click("Load this preset", 1)
-        wait_for("the preset", lambda: s.ask("get_last_loaded_preset:output\n") == "one", 5)
-        ui.click("More Actions", 1, first=True)
+        wait_for("the preset", lambda: s.ask("get_last_loaded_preset:output\n") == "two", 5)
+        ui.click("More Actions", 1)  # of the last preset
         ui.click("Rename this preset", 1)
         s.run("xdotool", "key", "ctrl+a", "type", "--delay", "40", "three")
         ui.click("Cancel", 1)
@@ -572,7 +625,6 @@ def tray_menu(t, name):
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "voice.json").write_text(json.dumps({"input": {"blocklist": [], "plugins_order": []}}))
         ui, o = Interface(s), Operator(t, s)
-        wait_for("the preset of the microphone", lambda: "voice" in s.ask("get_presets:input\n") or True, 3)
         s.command("--load-preset", "voice")
         s.load_preset("one")
         menu = lambda: d.ask("tray")["menu"]
@@ -639,7 +691,7 @@ def shortcuts(t, name):
 @test(modes=("single",), gui=True)
 def main_menu(t, name):
     """The main menu resets the settings after asking, shows the guide, the shortcuts and who made it, and quits."""
-    with t.session(screen="1500x1500") as s:
+    with t.session(screen="1500x3000") as s:
         begin(s, **page(""))
         s.send("global_bypass:1\n")
         ui, bypass = Interface(s), lambda: s.ask("get_global_bypass\n")
@@ -665,6 +717,10 @@ def main_menu(t, name):
         s.command("--hide-window")
         s.command()
         time.sleep(2)
+        for w in s.run("xdotool", "search", "--onlyvisible", "--name", ".").stdout.split():  # who made it, in its own window
+            if s.run("xdotool", "getwindowname", w, check=False).stdout.strip() != "Easy Effects":
+                s.run("xdotool", "windowquit", w, check=False)
+        time.sleep(1)
         choose("Quit", 0)
         wait_for("the end of the application", lambda: s.app.poll() is not None, 8)
         t.proves(*(f"Main: {x}" for x in ("Shortcuts", "Usage guide", "Reset", "Reset Settings?", "About Easy Effects", "Quit")))
