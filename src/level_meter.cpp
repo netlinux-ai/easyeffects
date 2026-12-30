@@ -128,6 +128,13 @@ void LevelMeter::setup() {
         std::scoped_lock<std::mutex> lock(data_mutex);
 
         ebur128_ready = status;
+
+        // Without new audio nothing else would replace the old values in the window
+
+        momentary = shortterm = global = relative = util::minimum_db_level;
+        true_peak_L = true_peak_R = sample_peak_L = sample_peak_R = util::minimum_db_level;
+
+        range = 0.0;
       },
       Qt::QueuedConnection);
   // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)

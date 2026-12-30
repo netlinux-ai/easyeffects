@@ -943,16 +943,30 @@ def level_meter(t, name):
         begin(s, {"p": [("level_meter#0", {})]}, load="p", **page(""))
         tone = audio.stereo(audio.tone(1000, 25, -20))
         with s.record("speakers") as r:
-            s.play(tone)
+            player = s.play(tone)
             time.sleep(8)
             names = Interface(s).names()
-        numbers = [float(x) for n in names for x in re.findall(r"(-\d+(?:\.\d+)?)(?=\D|$)", re.sub("<[^>]*>", " ", n))]
-        near = [x for x in numbers if abs(x + 20) <= 0.6]
+
+        def close(names):
+            numbers = [float(x) for n in names for x in re.findall(r"(-\d+(?:\.\d+)?)(?=\D|$)", re.sub("<[^>]*>", " ", n))]
+            return [x for x in numbers if abs(x + 20) <= 0.6]
+
+        near = close(names)
         t.note(f"{len(near)} values near -20: {names[-40:]}" if len(near) < 5 else f"{len(near)} values near -20")
         # Both peaks of two channels, and the momentary, short and integrated loudness
         check(len(near) >= 5, f"it does not show -20 where it should: {names}")
         level = audio.peak_db(audio.middle(r.samples))
         check(abs(level + 20) < 0.1, f"the sound changed: {level:.1f} dB")
+        player.terminate()
+        time.sleep(4)
+        o = Operator(t, s)
+        o.handlers()
+        check(close(o.seen()), "the loudness since the start is not kept")
+        Interface(s).click("Reset history", 1.5)
+        t.operated(o.handlers(), ["(window)"])
+        left = close(o.seen())
+        check(not left, f"after the reset it still shows {left}")
+        t.proves("LevelMeter: Reset history")
         s.stop()
 
 
