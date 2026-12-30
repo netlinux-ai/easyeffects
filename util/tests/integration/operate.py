@@ -668,8 +668,26 @@ def every_native_window(t, name):
                 wait_for("the window", windows, 6)
             except Failure:
                 failed.append(e)
+                s.run("import", "-window", "root", str(s.artifacts / f"{e}.png"), check=False)
             s.load_preset("none")
             wait_for("the window to close", lambda: not windows(), 6)
         t.proves(*(f"{''.join(x.capitalize() for x in e.split('_'))}: Show native window" for e in effects if e not in failed))
         s.stop()
     check(not failed, f"no window for {', '.join(failed)}")
+
+
+@test(modes=("single",), gui=True)
+def calf_windows(t, name):
+    """Windows of the Calf plugins are opened and closed many times. While one is hidden our timers can run, and they once
+    waited forever for the function that was hiding it."""
+    with t.session() as s:
+        effects = ("bass_enhancer", "deesser", "exciter")
+        begin(s, {**{e: [(f"{e}#0", EFFECTS.get(e, {}))] for e in effects}, "none": []}, **{
+            **EFFECT_PAGE, "NativePluginWindow": {"showNativePluginUi": True, "lv2uiUpdateFrequency": 60}})
+        ui = Interface(s)
+        for n in range(12):
+            s.load_preset(effects[n % 3])
+            ui.click("Show native window", 0.6)
+            s.load_preset("none")
+            check(s.ask("get_global_bypass\n") == "2", f"it does not answer after {n + 1} windows")
+        s.stop()

@@ -24,6 +24,7 @@
 #include <lv2/ui/ui.h>
 #include <lv2/urid/urid.h>
 #include <sys/types.h>
+#include <memory>
 #include <mutex>
 
 namespace lv2 {
@@ -59,7 +60,21 @@ class NativeUi {
 
   void* libhandle = nullptr;
 
-  std::mutex ui_mutex;
+  /**
+   * While a plugin shows, updates or hides its window, its toolkit may run what is pending in the main loop, that is
+   * also ours. Then our own timers come back here before the first call has ended. So the mutex must let the same
+   * thread in again, and the calls that come in the middle of another one do nothing.
+   */
+
+  std::recursive_mutex ui_mutex;
+
+  int busy = 0;
+
+  [[nodiscard]] auto work_with_toolkit() {
+    busy++;
+
+    return std::unique_ptr<int, void (*)(int*)>(&busy, [](int* count) { (*count)--; });
+  }
 };
 
 }  // namespace lv2

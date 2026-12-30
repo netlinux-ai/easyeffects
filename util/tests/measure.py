@@ -28,7 +28,7 @@ CATEGORIES = {
     "Microphone": "input_* audio_sharing microphone_* real_microphone* echo_canceller_output*",
     "Presets and files": "autoload* broken_presets* manage_* rename_* read_only* deleted_folder* import_* right_preset* "
                          "remembered* preset_added* community* old_version* equalizer_* export_presets",
-    "Window": "list_of_effects excluded_apps_dialog search_lists* every_native* pages effect_pages* operate_* shortcuts global_shortcuts tray_icon main_menu pipewire_page every_saved* window_* native_windows* themes* "
+    "Window": "list_of_effects excluded_apps_dialog search_lists* every_native* calf_windows pages effect_pages* operate_* shortcuts global_shortcuts tray_icon main_menu pipewire_page every_saved* window_* native_windows* themes* "
               "lists_change* hearing_test*",
     "Commands": "start_options local_server* command_line* second_instance without_display*",
     "Start, end and recovery": "start_* settings_survive* pipewire_restart* session_manager* ready_quickly* restart_after*",

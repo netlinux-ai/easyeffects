@@ -37,6 +37,7 @@
 #include <format>
 #include <mutex>
 #include <string>
+#include <utility>
 #include "lilv/lilv.h"
 #include "lv2_wrapper.hpp"
 #include "util.hpp"
@@ -77,11 +78,13 @@ NativeUi::~NativeUi() {
 }
 
 void NativeUi::load() {
-  std::scoped_lock<std::mutex> lku(ui_mutex);
+  const std::scoped_lock<std::recursive_mutex> lku(ui_mutex);
 
-  if (!wrapper->has_instance()) {
+  if (busy || !wrapper->has_instance()) {
     return;
   }
+
+  const auto guard = work_with_toolkit();
 
   LilvUIs* uis = lilv_plugin_get_uis(wrapper->get_lilv_plugin());
 
@@ -101,8 +104,8 @@ void NativeUi::load() {
 
     auto path = lilv_file_uri_parse(lilv_node_as_uri(binary_node), nullptr);
 
-    // It must stay in memory after it is closed, as we tell with the makeResident feature. The toolkits that the plugins
-    // use can not be started twice. Calf has windows made with GTK, and the second one stopped the whole application.
+    // With the makeResident feature we tell the plugin that this library stays in memory after its window is closed.
+    // Some toolkits need it, because they can not be started twice in the same application.
     libhandle = dlopen(path, RTLD_NOW | RTLD_NODELETE);
 
     lilv_free(path);
@@ -258,11 +261,13 @@ void NativeUi::load() {
 }
 
 void NativeUi::notify() {
-  std::scoped_lock<std::mutex> lk(ui_mutex);
+  const std::scoped_lock<std::recursive_mutex> lk(ui_mutex);
 
-  if (!ui_descriptor || !ui_handle || !ui_descriptor->port_event || !wrapper->has_instance()) {
+  if (busy || !ui_descriptor || !ui_handle || !ui_descriptor->port_event || !wrapper->has_instance()) {
     return;
   }
+
+  const auto guard = work_with_toolkit();
 
   for (const auto& p : wrapper->ports) {
     if (p.type == PortType::TYPE_CONTROL && !p.is_input) {
@@ -272,42 +277,52 @@ void NativeUi::notify() {
 }
 
 void NativeUi::update() {
-  std::scoped_lock<std::mutex> lk(ui_mutex);
+  const std::scoped_lock<std::recursive_mutex> lk(ui_mutex);
 
-  if (!idle_iface || !ui_handle || !wrapper->has_instance()) {
+  if (busy || !idle_iface || !ui_handle || !wrapper->has_instance()) {
     return;
   }
+
+  const auto guard = work_with_toolkit();
 
   idle_iface->idle(ui_handle);
 }
 
 void NativeUi::close() {
-  std::scoped_lock<std::mutex> lk(ui_mutex);
+  const std::scoped_lock<std::recursive_mutex> lk(ui_mutex);
 
-  if (ui_descriptor && ui_handle) {
-    if (show_iface) {
-      show_iface->hide(ui_handle);
+  // Nobody can use the window from now on, not even what runs while the plugin is hiding it
+
+  const auto* descriptor = std::exchange(ui_descriptor, nullptr);
+  const auto* show = std::exchange(show_iface, nullptr);
+  auto* handle = std::exchange(ui_handle, nullptr);
+  auto* library = std::exchange(libhandle, nullptr);
+
+  idle_iface = nullptr;
+
+  const auto guard = work_with_toolkit();
+
+  if (descriptor && handle) {
+    if (show) {
+      show->hide(handle);
     }
 
-    ui_descriptor->cleanup(ui_handle);
+    descriptor->cleanup(handle);
   }
 
-  if (libhandle) {
-    dlclose(libhandle);
+  if (library) {
+    dlclose(library);
   }
-
-  ui_handle = nullptr;
-  ui_descriptor = nullptr;
-  libhandle = nullptr;
-  show_iface = nullptr;
 }
 
 void NativeUi::port_event(uint port_index, float value) {
-  std::scoped_lock<std::mutex> lk(ui_mutex);
+  const std::scoped_lock<std::recursive_mutex> lk(ui_mutex);
 
-  if (!ui_descriptor || !ui_handle) {
+  if (busy || !ui_descriptor || !ui_handle) {
     return;
   }
+
+  const auto guard = work_with_toolkit();
 
   ui_descriptor->port_event(ui_handle, port_index, sizeof(float), 0, &value);
 }
