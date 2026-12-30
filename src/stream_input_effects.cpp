@@ -256,6 +256,8 @@ void StreamInputEffects::update_pipeline() {
 
   auto rebuild = [this] {
     if (apps_want_to_play()) {
+      cancel_inactivity_countdown();
+
       has_old_sound = true;
 
       if (list_proxies.empty()) {
@@ -270,13 +272,7 @@ void StreamInputEffects::update_pipeline() {
         // if the timer is enabled, wait for the timeout, then unlink plugin
         // pipeline
 
-        QTimer::singleShot(DbMain::inputInactivityTimeout() * 1000, this, [this] {
-          if (!apps_want_to_play() && !list_proxies.empty()) {
-            util::debug("No app linked to our device wants to play. Unlinking our filters.");
-
-            disconnect_filters();
-          }
-        });
+        unlink_when_inactive(DbMain::inputInactivityTimeout());
       } else {
         // otherwise, do nothing
         if (!list_proxies.empty()) {
@@ -292,6 +288,14 @@ void StreamInputEffects::update_pipeline() {
     QTimer::singleShot(DbMain::linkDelay(), this, [rebuild] { rebuild(); });
   } else {
     rebuild();
+  }
+}
+
+void StreamInputEffects::unlink_after_inactivity() {
+  if (DbMain::inputInactivityTimerEnable() && !apps_want_to_play() && !list_proxies.empty()) {
+    util::debug("No app linked to our device wants to play. Unlinking our filters.");
+
+    disconnect_filters();
   }
 }
 
@@ -315,13 +319,11 @@ void StreamInputEffects::on_link_removed() {
     clear_old_sound_soon();
   }
 
-  QTimer::singleShot(DbMain::inputInactivityTimeout() * 1000, this, [&] {
-    if (DbMain::inputInactivityTimerEnable() && !apps_want_to_play() && !list_proxies.empty()) {
-      util::debug("No app linked to our device wants to play. Unlinking our filters.");
-
-      disconnect_filters();
-    }
-  });
+  if (apps_want_to_play()) {
+    cancel_inactivity_countdown();
+  } else {
+    unlink_when_inactive(DbMain::inputInactivityTimeout());
+  }
 }
 
 void StreamInputEffects::connect_filters() {

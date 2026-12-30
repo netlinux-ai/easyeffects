@@ -402,6 +402,32 @@ auto EffectsBase::reset_bypass_for_device(const pw::NodeInfo& device) const -> b
   return true;
 }
 
+void EffectsBase::unlink_when_inactive(const int& seconds) {
+  /**
+   * With a new timer at each call the old ones would still be running. The
+   * effects would be unlinked right after the sound ends, because of a pause
+   * long before it.
+   */
+
+  if (inactivity_timer == nullptr) {
+    inactivity_timer = new QTimer(this);
+
+    inactivity_timer->setSingleShot(true);
+
+    connect(inactivity_timer, &QTimer::timeout, this, [this] { unlink_after_inactivity(); });
+  }
+
+  if (!inactivity_timer->isActive()) {
+    inactivity_timer->start(seconds * 1000);
+  }
+}
+
+void EffectsBase::cancel_inactivity_countdown() {
+  if (inactivity_timer != nullptr) {
+    inactivity_timer->stop();
+  }
+}
+
 void EffectsBase::clear_old_sound_soon() {
   if (!has_old_sound) {
     return;

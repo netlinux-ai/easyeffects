@@ -69,6 +69,8 @@ class StreamOutputEffects : public EffectsBase {
 
   void autoload_current_device();
 
+  void unlink_after_inactivity() override;
+
   void connect_filters();
 
   void disconnect_filters();

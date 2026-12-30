@@ -152,6 +152,18 @@ class EffectsBase : public QObject {
    */
   void clear_old_sound_soon();
 
+  /**
+   * Call this when no application wants to play anymore. The countdown starts
+   * at the first such call. Calls during the countdown do not change it.
+   */
+  void unlink_when_inactive(const int& seconds);
+
+  // Call this when an application wants to play. The countdown is over.
+
+  void cancel_inactivity_countdown();
+
+  virtual void unlink_after_inactivity() = 0;
+
   // Whether an application has been playing since the last time that the effects were cleared
 
   bool has_old_sound = false;
@@ -162,6 +174,8 @@ class EffectsBase : public QObject {
   uint repair_attempts = 0U;
 
   QTimer* old_sound_timer = nullptr;
+
+  QTimer* inactivity_timer = nullptr;
 
   int cached_spectrum_npoints = -1;
   float cached_spectrum_min_freq = -1.0F;

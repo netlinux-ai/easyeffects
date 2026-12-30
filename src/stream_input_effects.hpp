@@ -70,6 +70,8 @@ class StreamInputEffects : public EffectsBase {
 
   std::unique_ptr<MicrophoneMonitor> microphone_monitor;
 
+  void unlink_after_inactivity() override;
+
   void connect_filters();
 
   void disconnect_filters();

@@ -1421,3 +1421,23 @@ def too_slow_noise_remover(t, name):
         level = audio.peak_db(audio.middle(r.samples))
         check(abs(level + 20) < 0.2, f"without the noise remover the sound should pass: {level:.1f} dB")
         s.stop()
+
+
+@test()
+def inactivity_countdown(t, name):
+    """The effects are unlinked a while after the last sound ends. A countdown of an earlier pause used to do it at once."""
+    with t.session() as s:
+        begin(s, {"p": [("equalizer#0", BOOST)]}, load="p",
+              EffectsPipelines={**NO_INPUT, "outputInactivityTimeout": 8})
+        linked = lambda: s.graph().reaches(SINK, "speakers")
+
+        def play():
+            s.play(audio.stereo(audio.tone(1000, 1, -20)), wait=True)
+
+        play()
+        time.sleep(5)
+        play()
+        time.sleep(5)  # the countdown of the first pause would end now
+        check(linked(), "the effects were unlinked 5 s after the sound, and not 8 s after it")
+        wait_for("the effects to be unlinked", lambda: not linked(), 8)
+        s.stop()
