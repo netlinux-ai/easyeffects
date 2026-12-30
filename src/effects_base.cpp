@@ -337,26 +337,50 @@ void EffectsBase::watch_links(std::function<void()> repair) {
   timer->setSingleShot(true);
   timer->setInterval(300);
 
-  connect(pm, &pw::Manager::linkRemoved, timer, qOverload<>(&QTimer::start), Qt::QueuedConnection);
+  // But while we are trying slowly they must not postpone the next attempt
+
+  const auto start = [timer] {
+    if (timer->interval() == 300 || !timer->isActive()) {
+      timer->start();
+    }
+  };
+
+  connect(pm, &pw::Manager::linkRemoved, timer, start, Qt::QueuedConnection);
 
   // A device may have got more ports after we linked it
 
-  connect(this, &EffectsBase::filtersLinkedChanged, timer, qOverload<>(&QTimer::start));
+  connect(this, &EffectsBase::filtersLinkedChanged, timer, start);
 
-  connect(timer, &QTimer::timeout, this, [this, repair = std::move(repair)] {
+  connect(timer, &QTimer::timeout, this, [this, timer, repair = std::move(repair)] {
     if (!links_were_lost()) {
       repair_attempts = 0U;
+
+      timer->setInterval(300);
 
       return;
     }
 
     if (repair_attempts == 5U) {
-      util::warning("Our links are being removed again and again. Giving up on making them");
+      /**
+       * Another program may be removing them on purpose. We must not disturb
+       * the audio by insisting. But we can not give up. The session manager
+       * may have been restarted a few times, and nothing else would tell us
+       * that our links can be made now.
+       */
 
-      return;
+      if (timer->interval() == 300) {
+        util::warning("Our links are being removed again and again. Trying again only every 5 seconds");
+
+        timer->setInterval(5000);
+        timer->start();
+
+        return;
+      }
+
+      timer->start();
+    } else {
+      repair_attempts++;
     }
-
-    repair_attempts++;
 
     util::debug("Some of our links are missing. Linking our filters again.");
 

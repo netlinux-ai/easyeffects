@@ -27,9 +27,6 @@ LEAVE = re.compile(r"Quit|Close|(Remove|Delete|Import|Export|About|Add|Copy)\b.*
 # The first two bands are enough, the others are made by the same code
 REPEATED = re.compile(r"band ([3-9]|\d\d)$")
 
-# There is nothing else to choose until the user imports a noise model, that has a test of its own
-EXPECTED = ("Use the Standard model",)
-
 
 class Operator:
     def __init__(self, t, s):
@@ -107,8 +104,9 @@ class Operator:
     def press(self, *keys):
         self.s.run("xdotool", "key", "--delay", "60", *keys)
 
-    def choose(self, c):
-        """Open the list, and take the next one of its choices, or the first one after the last."""
+    def choose(self, c, last=False):
+        """Open the list, and take the next one of its choices, or the first one after the last. When it does not say
+        what is chosen now, the first or the last one."""
         x, y, w, h = c["box"]
         before = {self.key(i) for i in self.controls()}
         self.mouse(x + w / 2, y + h / 2)
@@ -121,7 +119,7 @@ class Operator:
         except Failure:
             return
         names = [i["name"] for i in found]
-        self.act(found[(names.index(c["name"]) + 1) % len(found) if c["name"] in names else 0])
+        self.act(found[-1 if last else (names.index(c["name"]) + 1) % len(found) if c["name"] in names else 0])
 
     def act(self, c):
         x, y, w, h = c["box"]
@@ -142,14 +140,18 @@ class Operator:
             x, y, w, h = c["box"]
             self.mouse(x + w - 12, y + h * 0.75)
             changed = self.changes(1.7)
+        elif not changed and c["role"] == "combo box":  # the first one may be what was already chosen
+            self.choose(c, last=True)
+            changed = self.changes(1.7)
         answered = self.handlers()
         seen = changed or not answered or before is None or {self.key(x) for x in self.controls()} == before
         self.t.operated(answered, changed if seen else ["(window)"])
         self.s.check_alive()
         self.worked += bool(changed)
-        if not changed and c["role"] in ("spin button", "combo box", *CHOICES):
+        opened = before is not None and {self.key(x) for x in self.controls()} - before
+        if not changed and c["role"] in ("spin button", "combo box", *CHOICES) and not opened:
             self.s.run("import", "-window", "root", str(self.s.artifacts / f"silent{len(self.silent)}.png"), check=False)
-            self.silent.append(f"{c['role']} {c['around'] or c['name']!r}")
+            self.silent.append(f"{c['role']} {c['name'] or c['around']!r}")
         return changed
 
     def everything(self, depth=0, only=None, area=(0, 0)):
@@ -179,13 +181,15 @@ class Operator:
             if c["role"] in CHOICES and changed:
                 self.act(c)  # as it was, because it may hide or disable other controls
                 self.t.operated(self.handlers(), self.changes())
-            elif new and c["role"] in BUTTONS:
+            elif new and c["role"] in BUTTONS + CHOICES:
                 self.press("Escape")
                 time.sleep(0.4)
+                if c["role"] in CHOICES and new & {self.key(x) for x in self.controls()}:
+                    self.act(c)  # the menu does not have the keyboard
+                    time.sleep(0.4)
                 self.back()
 
     def finish(self, least):
-        self.silent = [x for x in self.silent if not any(e in x for e in EXPECTED)]
         self.t.note(f"{self.worked} controls changed a setting")
         check(not self.silent, f"these controls changed nothing: {', '.join(self.silent)}")
         check(self.worked >= least, f"only {self.worked} controls changed something")
@@ -215,6 +219,29 @@ def operate_effect(t, name):
         o.handlers()
         o.everything(area=(289, 189))  # the list of effects is on the left, and the spectrum above
         o.finish(0 if effect == "level_meter" else 2)
+        s.stop()
+
+
+@test(modes=("single",), gui=True)
+def choose_noise_model(t, name):
+    """The user can choose a model of their own in Noise Reduction, also the first time, and go back to the standard."""
+    with t.session(screen="1500x1500") as s:
+        folder = s.root / "data/easyeffects/rnnoise"
+        folder.mkdir(parents=True)
+        for n in ("mine", "other"):
+            (folder / f"{n}.rnnn").write_text("not checked here")
+        begin(s, {"p": [("rnnoise#0", {})]}, load="p", **page("rnnoise"))
+        ui = Interface(s)
+        now = lambda: (s.get_property("rnnoise#0", "useStandardModel"), s.get_property("rnnoise#0", "modelName"))
+        check(now()[0] == "true", f"it starts with {now()}")
+        ui.click("Use the Standard model", 1.5)
+        check(now()[0] == "false", "the standard model can not be disabled, so no other one can be chosen")
+        for n in ("mine", "other"):
+            ui.click(n, 1)
+            check(now() == ("false", n), f"after choosing {n}: {now()}")
+        ui.click("Use the Standard model", 1.5)
+        check(now() == ("true", "other"), f"back to the standard: {now()}")
+        t.proves("RNNoise: Use the Standard model", "RNNoise.listItemDelegate")
         s.stop()
 
 
@@ -376,7 +403,7 @@ def main_menu(t, name):
         choose("Shortcuts")
         check("Toggle global bypass" in ui.names(), f"the shortcuts are not shown: {ui.names()}")
         s.run("xdotool", "key", "Escape", "sleep", "1")
-        choose("Usage guide")
+        choose("Manual")
         wait_for("the guide in the browser", lambda: "easyeffects" in s.opened(), 5)
         check(bypass() == "1", "the effects are not off")
         choose("Reset")
@@ -476,7 +503,9 @@ def export_presets(t, name):
         ui = Interface(s)
         ui.click("Presets", 2)
         ui.click("Export presets", 1.5)
-        write_path(s, folder)
+        write_path(s, s.root)
+        ui.click("somewhere", 1)  # this dialog accepts a folder only when it is chosen in the list
+        ui.click("Export Presets", 1)
         ours = s.root / "data/easyeffects/output"
         copies = wait_for("the copies", lambda: len(x := sorted(folder.rglob("*.json"))) == 2 and x, 8)
         for c in copies:

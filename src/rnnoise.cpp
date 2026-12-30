@@ -402,9 +402,11 @@ auto RNNoise::get_model_from_name() -> RNNModel* {
 }
 
 void RNNoise::prepare_model() {
-  if (settings->modelName().isEmpty()) {
-    settings->setUseStandardModel(true);
-  }
+  /**
+   * While no model was chosen the standard one is used. Its setting must not
+   * be enabled again here, because the list where the user chooses the first
+   * model is only available when it is disabled.
+   */
 
   data_mutex.lock();
 
