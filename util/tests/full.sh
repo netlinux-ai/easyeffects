@@ -18,6 +18,7 @@ out=$(mkdir -p "${1:-$root/test-results/full}" && cd "${1:-$root/test-results/fu
 jobs=${JOBS:-$(($(nproc) / 3 > 0 ? $(nproc) / 3 : 1))}
 read -ra run <<< "${RUN:-}"
 read -ra options <<< "${CMAKE_OPTIONS:-}"
+options+=(-DCMAKE_CXX_SCAN_FOR_MODULES=OFF)  # nothing uses them, and ccache can not keep what is compiled with them
 command -v ccache > /dev/null && options+=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
 
 for program in cmake ninja rsync gcovr Xvfb xdotool pipewire wireplumber python3 import; do
