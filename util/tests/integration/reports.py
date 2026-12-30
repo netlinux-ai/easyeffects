@@ -17,7 +17,7 @@ import numpy as np
 import audio
 from scenarios import (BOOST, COMPRESSOR, EFFECTS, NO_INPUT, OUTPUT, Interface, begin, equalizer, has_memory_checker,
                        last_preset, test)
-from session import SINK, SOURCE, Failure, check, wait_for
+from session import SINK, SOURCE, Failure, Skip, check, wait_for
 
 KCFG = Path(__file__).parents[3] / "src/contents/kcfg"
 
