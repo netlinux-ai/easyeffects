@@ -311,10 +311,18 @@ auto Spectrum::compute_band_levels(std::span<const double> band_edges, std::span
 
     const double elapsed = std::chrono::duration<double>(now - buffer.block_time).count();
 
-    const size_t end = std::max<size_t>(
-        spectrum_dsp::window_end(capture_size, buffer.block_size, elapsed, static_cast<double>(rate)), fft_size);
+    if (elapsed > std::max(0.25, 3.0 * static_cast<double>(buffer.block_size) / rate)) {
+      // The audio has stopped. Without this the last sound would be shown forever
 
-    analyzer.analyze(std::span<const float>(buffer.samples).first(end));
+      static const std::vector<float> silence(max_fft_size, 0.0F);
+
+      analyzer.analyze(std::span<const float>(silence).first(fft_size));
+    } else {
+      const size_t end = std::max<size_t>(
+          spectrum_dsp::window_end(capture_size, buffer.block_size, elapsed, static_cast<double>(rate)), fft_size);
+
+      analyzer.analyze(std::span<const float>(buffer.samples).first(end));
+    }
   }
 
   const double dt =

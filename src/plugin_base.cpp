@@ -703,6 +703,14 @@ void PluginBase::set_native_ui_update_frequency(const uint& value) {
   native_ui_timer->setInterval(static_cast<long>(1000.0 / value));
 }
 
+auto PluginBase::peak_or_silence(const float& peak) const -> float {
+  const std::chrono::duration<double> age = std::chrono::steady_clock::now() - peaks_time.load();
+
+  const auto block = rate != 0U ? static_cast<double>(n_samples) / rate : 0.0;
+
+  return age.count() > std::max(0.25, 3.0 * block) ? util::minimum_db_level : peak;
+}
+
 void PluginBase::get_peaks(const std::span<float>& left_in,
                            const std::span<float>& right_in,
                            const std::span<float>& left_out,
@@ -723,6 +731,8 @@ void PluginBase::get_peaks(const std::span<float>& left_in,
   input_peak_right = util::linear_to_db(in_right_max);
   output_peak_left = util::linear_to_db(out_left_max);
   output_peak_right = util::linear_to_db(out_right_max);
+
+  peaks_time = std::chrono::steady_clock::now();
 }
 
 void PluginBase::apply_gain(std::span<float>& left, std::span<float>& right, const float& gain) const {
@@ -778,19 +788,19 @@ void PluginBase::update_filter_params() {
 }
 
 float PluginBase::getInputLevelLeft() const {
-  return input_peak_left;
+  return peak_or_silence(input_peak_left);
 }
 
 float PluginBase::getInputLevelRight() const {
-  return input_peak_right;
+  return peak_or_silence(input_peak_right);
 }
 
 float PluginBase::getOutputLevelLeft() const {
-  return output_peak_left;
+  return peak_or_silence(output_peak_left);
 }
 
 float PluginBase::getOutputLevelRight() const {
-  return output_peak_right;
+  return peak_or_silence(output_peak_right);
 }
 
 bool PluginBase::hasNativeUi() {

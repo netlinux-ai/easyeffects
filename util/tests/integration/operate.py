@@ -965,8 +965,37 @@ def level_meter(t, name):
         Interface(s).click("Reset history", 1.5)
         t.operated(o.handlers(), ["(window)"])
         left = close(o.seen())
-        check(not left, f"after the reset it still shows {left}")
+        check(not left, f"after the reset it still shows {left}: {sorted(n for n in o.seen() if '20' in n)}")
         t.proves("LevelMeter: Reset history")
+        s.stop()
+
+
+@test(gui=True)
+def display_after_the_sound(t, name):
+    """When the sound ends the spectrum and the levels go down. They used to show the last moment forever."""
+    with t.session(screen="1500x1000") as s:
+        begin(s, {"p": [("limiter#0", EFFECTS["limiter"])]}, load="p", **page("limiter"))
+        ui = Interface(s)
+
+        def levels():
+            texts = [re.sub("<[^>]*>", " ", n) for n in ui.names() if "<pre" in n and "dB" in n]
+            return [int(x) for n in texts for x in re.findall(r"-?\d+", n)]
+
+        def bars():
+            """How many points of the spectrum are green."""
+            s.run("import", "-window", "root", "-crop", "1500x120+0+50", "+repage", "-depth", "8", str(s.artifacts / "spectrum.rgb"))
+            x = np.fromfile(s.artifacts / "spectrum.rgb", np.uint8).reshape(-1, 3).astype(int)
+            return int(((x[:, 1] > 120) & (x[:, 0] < 100)).sum())
+
+        player = s.play(np.tile(audio.stereo(audio.tone(1000, 2, -20)), (30, 1)))
+        time.sleep(4)
+        during = levels(), bars()
+        check(during[0] and min(during[0]) > -40 and during[1] > 50, f"while it plays: {during}")
+        player.terminate()
+        time.sleep(3)
+        after = levels(), bars()
+        t.note(f"levels and points of the spectrum: {during}, after the end {after}")
+        check(max(after[0]) < -80 and after[1] == 0, f"3 seconds after the end: {after}")
         s.stop()
 
 

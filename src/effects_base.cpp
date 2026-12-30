@@ -642,11 +642,11 @@ uint EffectsBase::getPipeLineLatency() {
 }
 
 float EffectsBase::getOutputLevelLeft() const {
-  return output_level->output_peak_left;
+  return output_level->getOutputLevelLeft();
 }
 
 float EffectsBase::getOutputLevelRight() const {
-  return output_level->output_peak_right;
+  return output_level->getOutputLevelRight();
 }
 
 void EffectsBase::requestSpectrumData() {

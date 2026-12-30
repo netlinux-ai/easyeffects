@@ -26,6 +26,7 @@
 #include <spa/utils/hook.h>
 #include <sys/types.h>
 #include <QTimer>
+#include <chrono>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -111,6 +112,8 @@ class PluginBase : public QObject {
   float latency_value = 0.0F;  // seconds
 
   float input_peak_left = util::minimum_db_level, input_peak_right = util::minimum_db_level;
+  std::atomic<std::chrono::steady_clock::time_point> peaks_time{};
+
   float output_peak_left = util::minimum_db_level, output_peak_right = util::minimum_db_level;
 
   bool got_null_left_in = false;
@@ -219,6 +222,12 @@ class PluginBase : public QObject {
   void after_worker(std::function<void()> action);
 
   QThread workerThread;
+
+  /**
+   * Without audio nobody calls get_peaks, and the last values would be shown
+   * forever. After a moment they are not valid anymore.
+   */
+  [[nodiscard]] auto peak_or_silence(const float& peak) const -> float;
 
   void get_peaks(const std::span<float>& left_in,
                  const std::span<float>& right_in,
