@@ -267,7 +267,7 @@ def designs_match(t, name):
         # one node per effect, or not differ more than two runs of the latter.
         usual = -300.0
 
-        for runs in range(10):
+        for runs in range(30):  # the rarer result of Speex comes once in 12
             other = result("nodes")
             usual = max(usual, audio.difference_db(nodes, other))
             d = min(d, audio.difference_db(other, single))
