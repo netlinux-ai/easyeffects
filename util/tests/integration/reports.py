@@ -1161,6 +1161,9 @@ def small_blocks(t, name):
     effect, lost, unknown = name.split(".")[1], [], []
     with t.session() as s:
         parameters = long_impulse(s) if effect == "convolver" else EFFECTS.get(effect, {})
+        if effect == "speex":
+            # Its noise remover takes the quiet parts of the test sound for noise and makes them silent
+            parameters = {"enable-denoise": False}
         begin(s, {"p": [(f"{effect}#0", parameters)]}, load="p")
         if s.missing_plugin():
             from session import Skip
