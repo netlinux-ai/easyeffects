@@ -5,6 +5,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -1397,7 +1398,7 @@ def native_windows(t, name):
 
 
 @test()
-def noise_remover_too_slow(t, name):
+def too_slow_noise_remover(t, name):
     """When the computer is too slow for DeepFilterNet it panics, and that ended Easy Effects. A plugin that is always
     late, and does the same, takes its place."""
     with t.session() as s:

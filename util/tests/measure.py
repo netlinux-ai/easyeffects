@@ -21,7 +21,7 @@ CATEGORIES = {
     "Sound": "passthrough known* designs_match* order repeated_effect source_rate* bad_samples* continuous* sidechain.* "
              "echo_canceller.* impulse* sofa_* speech_processor_overload autogain* level_meter old_sound* same_sound* second_player "
              "channels_together* late_channel* small_blocks* video_clock record_our_sink* noise_models* test_signals*",
-    "Changes while playing": "reorder* bypass_while* random_changes* remove_in_use* clock_changes* quick_changes* noise_remover* "
+    "Changes while playing": "reorder* bypass_while* random_changes* remove_in_use* clock_changes* quick_changes* noise_remover* too_slow_noise_remover "
                              "sidechain_* pause_and_resume* fft_planner* every_control*",
     "Devices and applications": "device* default_device* idle* two_cards* output_arrives* microphone_arrives* headphones* "
                                 "choose_devices volume_of_our_sink one_device* both_channels* chosen_destination* exclude* blocklist enabled_streams* other_streams*",
