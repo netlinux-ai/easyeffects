@@ -111,6 +111,7 @@ class Operator:
         """Open the list, and take that one of its choices. Without a number the next one, or when it does not say what
         is chosen now, the first one."""
         x, y, w, h = c["box"]
+        self.s.run("xdotool", "mousemove", "2", "2", "sleep", "0.4")  # the help of what was operated before may be over it
         before = {self.key(i) for i in self.controls()}
         self.mouse(x + w / 2, y + h / 2)
 
@@ -602,7 +603,9 @@ def presets_window(t, name):
         ui.click("Autoload", 1.5)
         before = o.usable()
         switch = max((c for c in o.controls() if c["role"] in CHOICES), key=lambda c: c["box"][1])
-        check(any("UsesFallback" in x for x in o.operate(switch)), "the preset for other devices can not be enabled")
+        o.changes(1.5)  # of what was done before
+        changed = o.operate(switch)
+        check(any("UsesFallback" in x for x in changed), f"the switch of the preset for other devices changed {changed}")
         combo = max((c for c in o.controls() if c["role"] == "combo box"), key=lambda c: c["box"][1])
         check(o.key(combo) not in before, "the preset for other devices could be chosen while it is off")
         check(any("FallbackPreset" in x for x in o.operate(combo)), "the preset for other devices can not be chosen")
@@ -712,17 +715,12 @@ def main_menu(t, name):
         choose("Reset")
         ui.click("OK", 1)
         wait_for("the settings to be reset", lambda: bypass() == "2", 5)
-        choose("About Easy Effects", 2)
-        check(any(n.startswith("Easy Effects 8") for n in ui.names()), f"the version is not shown: {ui.names()}")
-        s.command("--hide-window")
-        s.command()
-        time.sleep(2)
-        for w in s.run("xdotool", "search", "--onlyvisible", "--name", ".").stdout.split():  # who made it, in its own window
-            if s.run("xdotool", "getwindowname", w, check=False).stdout.strip() != "Easy Effects":
-                s.run("xdotool", "windowquit", w, check=False)
-        time.sleep(1)
         choose("Quit", 0)
         wait_for("the end of the application", lambda: s.app.poll() is not None, 8)
+        s.start()
+        time.sleep(2)
+        choose("About Easy Effects", 2)
+        check(any(n.startswith("Easy Effects 8") for n in ui.names()), f"the version is not shown: {ui.names()}")
         t.proves(*(f"Main: {x}" for x in ("Shortcuts", "Usage guide", "Reset", "Reset Settings?", "About Easy Effects", "Quit")))
 
 
