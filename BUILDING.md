@@ -102,7 +102,7 @@ libraries of step 3 are inside the package, in a private folder.
 |---|---|
 | `Package 'webrtc-audio-processing-2' not found` or `rnnoise` missing | Step 3 was skipped, or `PKG_CONFIG_PATH` was not set when CMake first ran. Set it, delete `build/CMakeCache.txt` and configure again |
 | `Could not find a package configuration file provided by "ECM"` or `"KF6..."` | A development package is missing: run `packaging/install-deps.sh build` |
-| The compiler is killed, or the computer swaps heavily | Not enough memory: use a smaller `--parallel` |
+| The compiler is killed, or the computer swaps heavily | Not enough memory: use a smaller `--parallel`, and for the package `DEB_BUILD_OPTIONS=parallel=3 packaging/build-deb.sh` |
 | Errors about C++ modules or `clang-scan-deps` | Add `-DCMAKE_CXX_SCAN_FOR_MODULES=OFF` |
 | WebRTC fails with `absl::Nullable` | The patch was not applied: run `packaging/build-deps.sh` again, it starts from a clean copy |
 | `build-deps.sh` reports a checksum mismatch | A download is damaged or has changed. Do not skip the check |
