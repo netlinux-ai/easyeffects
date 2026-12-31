@@ -24,7 +24,7 @@ builds stay, to be faster the next time. The report is
 
 | What | Limit | How it is measured |
 |---|---|---|
-| Tests that pass | 95 % of those that ran, with each of the two builds | `integration/run.py`, by category. The report lists every failure, also above the limit, because the aim is 100 %. Skipped tests and those that passed the second time are counted apart. Reasons that are known are in `known_failures.json` |
+| Tests that pass | 95 % of those that ran, with each of the two builds | `integration/run.py`, by category. The report lists every failure, also above the limit, because the aim is 100 %. Skipped tests and those that passed the second time are counted apart. Reasons that are known can be written in `known_failures.json`, which does not exist while there is none |
 | Code | 80 % of the lines | `gcov` |
 | What a user can do | 80 % | `measure.py`, see below |
 

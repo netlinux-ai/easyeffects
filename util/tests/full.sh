@@ -17,6 +17,11 @@ set -euo pipefail
 root=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)
 out=$(mkdir -p "${1:-$root/test-results/full}" && cd "${1:-$root/test-results/full}" && pwd)
 jobs=${JOBS:-$(($(nproc) / 3 > 0 ? $(nproc) / 3 : 1))}
+# The libraries that packaging/build-deps.sh makes, and the plugin of the Deep Noise Remover when it was put there
+if [ -d "$root/.dev/deps/lib/pkgconfig" ]; then
+  export PKG_CONFIG_PATH="$root/.dev/deps/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+fi
+[ -n "${LADSPA_PATH:-}" ] || [ ! -d "$root/.dev/deps/ladspa" ] || export LADSPA_PATH="$root/.dev/deps/ladspa"
 read -ra run <<< "${RUN:-}"
 read -ra options <<< "${CMAKE_OPTIONS:-}"
 options+=(-DCMAKE_CXX_SCAN_FOR_MODULES=OFF)  # nothing uses them, and ccache can not keep what is compiled with them
