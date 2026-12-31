@@ -11,7 +11,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 
 build=(build-essential cmake ninja-build pkgconf git ccache gettext appstream extra-cmake-modules ladspa-sdk
-  qt6-base-dev qt6-declarative-dev qt6-graphs-dev
+  qt6-base-dev qt6-declarative-dev qt6-graphs-dev qt6-quick3d-dev
   libkirigami-dev kirigami-addons-dev libkf6colorscheme-dev libkf6config-dev libkf6configwidgets-dev
   libkf6coreaddons-dev libkf6i18n-dev libkf6iconthemes-dev libkf6qqc2desktopstyle-dev
   libpipewire-0.3-dev liblilv-dev lv2-dev libebur128-dev libfftw3-dev libtbb-dev libgsl-dev libspeexdsp-dev

@@ -60,6 +60,7 @@ and effects that stayed silent after one corrupt sample.
 **A test suite that runs the application**, on a computer with no screen and no sound card. It plays sound through the
 effects, measures what comes out, and works the controls of the window with the mouse. See [TESTING.md](TESTING.md),
 which also says what still fails and what is not tested.
+The scripts are in [`util/tests/`](util/tests/).
 
 **A release rule.** At least 95 % of the tests must pass, and at least 80 % of the C++ lines and of the things a user can
 do must be tested. We publish with known faults listed, because most people never touch the functions concerned, and

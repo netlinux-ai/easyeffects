@@ -122,3 +122,11 @@ Start it from a terminal with `--debug` to see what it does: `./build/src/easyef
 | Settings behave strangely after trying a development build | Both use the same files. Use the separate folders of step 5 |
 
 When you report a problem, include the output of `--debug`, the versions of PipeWire and WirePlumber, and the preset.
+
+## Testing what you built
+
+[TESTING.md](TESTING.md) explains the tests. To build, test and measure everything with one command:
+
+```sh
+util/tests/full.sh
+```

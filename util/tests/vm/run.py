@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the Easy Effects tests that need a whole machine. See ../README.md."""
+"""Run the Easy Effects tests that need a whole machine. See TESTING.md."""
 
 import argparse
 import fnmatch

@@ -21,7 +21,7 @@ option(ENABLE_RNNOISE "Whether to use RRNNoise for noise cancellation" ON)
 option(ENABLE_LIBPORTAL "Use libportal. At this moment libportal is only used in Flatpak builds (requires libportal and libportal-qt6)" OFF)
 option(ENABLE_LIBCPP_WORKAROUNDS "Enabled Workarounds for systems that use libc++ instead of stdc++" OFF)
 option(ENABLE_SANITIZER "Enable the compiler's sanitizer" OFF)
-option(ENABLE_INTEGRATION_TESTS "Run the application in private audio sessions when testing. See util/tests/README.md" OFF)
+option(ENABLE_INTEGRATION_TESTS "Run the application in private audio sessions when testing. See TESTING.md" OFF)
 
 if(ENABLE_DEVEL)
     message(STATUS "Using development build mode with .Devel appended to the application ID.")

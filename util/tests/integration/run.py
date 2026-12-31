@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the Easy Effects integration tests. See README.md."""
+"""Run the Easy Effects integration tests. See TESTING.md."""
 
 import argparse
 import fnmatch

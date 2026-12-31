@@ -4,7 +4,7 @@
 #   util/tests/full.sh [FOLDER]      the folder for the builds and the results, by default test-results/full
 #
 # It needs no permission and touches nothing outside of that folder. Every test starts its own display, sound server and
-# settings, and removes them at the end. The result is 0 only when every limit is met. See README.md for the programs that
+# settings, and removes them at the end. The result is 0 only when every limit is met. See TESTING.md for the programs that
 # it needs, and gcovr.
 #
 #   JOBS=3             how many tests run at the same time with each of the two versions

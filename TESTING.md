@@ -1,13 +1,27 @@
-# Tests
+# Testing Easy Effects (NetLinux variant)
 
-There are three kinds. Use the first one that can show the problem, because it
+The tests and their scripts are in [`util/tests/`](util/tests/). Paths on this page are from the top of the source
+folder. To build first, see [BUILDING.md](BUILDING.md); for what this variant is, see the [README](README.md).
+
+| Path | Content |
+|---|---|
+| `util/tests/full.sh` | Builds, tests, measures and reports, with one command |
+| `util/tests/integration/` | The tests that run the application |
+| `util/tests/vm/` | The virtual machine tests |
+| `util/tests/*.cpp` | The unit tests |
+| `util/tests/measure.py`, `interface_handlers.py`, `features.json` | How the coverage figures are made |
+| `util/tests/document.py` | Writes the results at the end of this page |
+
+The programs that the tests need are installed with `packaging/install-deps.sh`.
+
+There are three kinds of test. Use the first one that can show the problem, because it
 is the fastest and the easiest to repeat.
 
 | Kind | What runs | What it is for | Time |
 |---|---|---|---|
 | Unit (`*.cpp`) | One function | Calculations, parsing | Milliseconds |
-| Integration (`integration/`) | Easy Effects, PipeWire and WirePlumber | Sound, effect order, presets, devices, input, interface | About 10 minutes, or seconds for one test |
-| Virtual machine (`vm/`) | A whole system with emulated sound cards | Real drivers, USB hotplug, sleep, boot | About 1 minute per test |
+| Integration (`util/tests/integration/`) | Easy Effects, PipeWire and WirePlumber | Sound, effect order, presets, devices, input, interface | About 10 minutes, or seconds for one test |
+| Virtual machine (`util/tests/vm/`) | A whole system with emulated sound cards | Real drivers, USB hotplug, sleep, boot | About 1 minute per test |
 
 None of them touches the audio, the settings or the screen of the person who
 runs them.
@@ -24,7 +38,7 @@ builds stay, to be faster the next time. The report is
 
 | What | Limit | How it is measured |
 |---|---|---|
-| Tests that pass | 95 % of those that ran, with each of the two builds | `integration/run.py`, by category. The report lists every failure, also above the limit, because the aim is 100 %. Skipped tests and those that passed the second time are counted apart. Reasons that are known can be written in `known_failures.json`, which does not exist while there is none |
+| Tests that pass | 95 % of those that ran, with each of the two builds | `integration/run.py`, by category. The report lists every failure, also above the limit, because the aim is 100 %. Skipped tests and those that passed the second time are counted apart. Reasons that are known can be written in `known_failures.json`, in `util/tests/`, which does not exist while there is none |
 | Code | 80 % of the lines | `gcov` |
 | What a user can do | 80 % | `measure.py`, see below |
 
@@ -89,47 +103,7 @@ Most tests run in two modes. `nodes` uses one PipeWire node per effect, and
 
 ### What is covered
 
-| Test | What has to be true |
-|---|---|
-| `start_and_quit`, `start_repeatedly`, `second_instance` | Only the expected nodes are created and it quits cleanly, also many times in a row |
-| `settings_survive_restart` | Pipeline and preset are kept |
-| `passthrough` | Without effects the audio does not change |
-| `known.*` | Gain, equalizer, delay, filter, limiter, gate, pitch and convolver do what their controls say |
-| `designs_match.*` | Every effect gives the same samples in both modes |
-| `order`, `repeated_effect` | Effects run in series, in the chosen order, and can be repeated |
-| `reorder_while_playing`, `bypass_while_playing` | The sound continues and the right effects are applied |
-| `random_changes`, `remove_in_use.*` | Many changes during playback do not crash, and the sound is right at the end |
-| `source_rate.*`, `clock_changes_while_playing` | Pitch is right for every sampling rate and after changing the clock |
-| `device_disappears`, `default_device_changes` | The sound goes to the right device |
-| `idle`, `pipewire_restart` | The device can sleep, old audio is not repeated, losing the sound server does not crash |
-| `session_manager_restart`, `ready_quickly` | Players reach the device after WirePlumber is restarted, and the sink does not take long to be usable |
-| `session_manager_answers.*` | PipeWire, WirePlumber and our sink never wait for each other. It restarts WirePlumber 40 times |
-| `other_streams_survive` | Unlinking the effects does not disconnect other applications |
-| `bad_samples.*`, `memory` | NaN and infinite samples do not silence the effects, and memory does not grow |
-| `sidechain.*`, `echo_canceller.*` | The effects that listen to a second device react to it |
-| `sidechain_life`, `sidechain_players.*`, `sidechain_while_playing` | Sidechains are linked only while in use, never receive players, and do not interrupt the sound |
-| `input_enabled`, `input_disabled`, `audio_sharing`, `microphone_monitoring` | The microphone is used only when it should be |
-| `input_sound` | Applications record what the input effects produce |
-| `autoload`, `broken_presets`, `impulse.*` | Presets follow the device, and damaged files are refused |
-| `command_line`, `local_server`, `local_server_nonsense` | Commands answer what they should, and survive nonsense |
-| `blocklist` | Excluded applications are not moved |
-| `pages`, `effect_pages.*`, `input_switch` | The interface and the controls of every effect open without errors, and the switches act on the pipeline |
-| `headphones.*` | Plugging the headphones into the same card loads their preset. It uses `sound_card.c`, an emulated card with jacks |
-| `equalizer_buttons`, `equalizer_one_channel.*` | Import, export, sort and the other buttons of both equalizers, also with separate channels |
-| `hearing_test` | The right tones in the right ear, and an equalizer that fits the answers |
-| `manage_*`, `rename_impulse`, `import_*` | Presets, impulses, autoload and noise models are managed in the window |
-| `read_only_folder.*`, `deleted_folder.*` | Files that cannot be changed, or folders that disappear, do not end the application |
-| `window_and_commands` | Commands neither close the window that is open nor open the one that is closed |
-| `operate_effect.*`, `operate_preferences.*` | The mouse operates every control, and its setting changes |
-| `operate_streams.*`, `pipewire_page` | The volumes, the devices and the test signals of the window |
-| `list_of_effects`, `excluded_apps_dialog`, `search_lists.*`, `export_presets` | What a user does with the lists and dialogs |
-| `every_native_window.*`, `calf_windows` | The windows of the plugins open and close, many times, without stopping the application |
-| `shortcuts`, `global_shortcuts`, `tray_icon`, `main_menu`, `start_options` | Keys, tray, menu and options. `desktop.py` plays the part of the desktop |
-| `level_meter` | It shows the right loudness and does not change the sound |
-| `exclude_in_the_window.*` | The user can exclude and include every application, however it was put in the list |
-| `start_at_login` | The preference writes and removes the file that starts us with the session |
-| `autogain_references`, `autogain_reset` | Every way to measure the loudness reaches the target, and the history can be forgotten |
-| `self_check.*` | The harness notices defects made on purpose |
+Every test, what it checks and its latest result are listed in [Latest results](#latest-results) at the end of this page.
 
 ### When a test fails
 
@@ -160,7 +134,7 @@ use it with normal builds.
 
 ### Adding a test
 
-Add a function to `integration/scenarios.py`:
+Add a function to `util/tests/integration/scenarios.py`:
 
     @test()
     def mute(t, name):
@@ -243,3 +217,8 @@ the machine from outside, as it happens in reality.
 - Short dropouts on real hardware. A virtual machine does not have its timing.
 - Defects of particular devices or drivers, and Bluetooth, which is not emulated.
 - Whether it sounds good.
+
+## Latest results
+
+<!-- results: written by util/tests/document.py -->
+<!-- end of results -->
