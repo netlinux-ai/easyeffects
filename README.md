@@ -86,10 +86,7 @@ sudo apt install easyeffects
 It replaces the `easyeffects` package of Ubuntu. To go back, remove the two files that the commands above created, and
 run `sudo apt update && sudo apt install --allow-downgrades easyeffects/resolute`.
 
-> [!important]
-> The published package, **8.3.3-2netlinux1, is older than the source code here.** It does not have the fixes of
-> 29 to 31 December. With it, do not change *Activate monitor channel volumes* while the single node is in use, because
-> the application stops responding. Build from source to get the fixes.
+The package is version **8.3.3-3netlinux1**, made from the source code here.
 
 ### Build it yourself
 

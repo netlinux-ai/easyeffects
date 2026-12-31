@@ -1,3 +1,24 @@
+easyeffects (8.3.3-3netlinux1~resolute1) resolute; urgency=medium
+
+  * Upstream changes up to 2026-12-27.
+  * Fix a freeze when "Activate monitor channel volumes" was changed while the
+    single node was in use, and use the volume of our sink in that mode.
+  * Keep trying to link the effects again, instead of giving up after five
+    lost connections.
+  * Do not unlink the effects just after the sound has stopped because of an
+    earlier pause.
+  * Do not let the deep noise remover end the application on a computer that is
+    too slow for it.
+  * Fix crashes and freezes around the native windows of the plugins, and while
+    effects are removed during playback.
+  * Keep excluded applications out of our devices.
+  * Let an imported noise model be chosen, and refuse files that are not presets.
+  * Show silence in the levels and the spectrum when the sound has ended.
+  * Many smaller fixes of presets, impulses, devices and the window, and names
+    for screen readers. See the commits for all of them.
+
+ -- Graham <graham@netlinux.co.uk>  Thu, 31 Dec 2026 09:00:00 +0000
+
 easyeffects (8.3.3-2netlinux1~resolute1) resolute; urgency=medium
 
   * Fix data races in the lists of nodes, ports and links, that could crash the
