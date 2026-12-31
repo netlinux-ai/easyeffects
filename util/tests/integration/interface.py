@@ -36,6 +36,18 @@ def controls():
             pass
 
 
+def answer(ask):
+    """What ask() finds on the desktop. A slow system shows the controls to the first question only after a while, and the
+    library keeps what it was told the first time. So it forgets that and asks again while there is nothing."""
+    for _ in range(20):
+        Atspi.get_desktop(0).clear_cache()
+        found = list(ask())
+        if found:
+            break
+        time.sleep(0.25)
+    return found
+
+
 KINDS = {"spin button", "combo box", "check box", "button", "push button", "toggle button", "push button menu", "slider",
          "list item", "radio button", "menu item", "text", "entry", "page tab"}
 
@@ -67,9 +79,9 @@ def tree(node, everything=False, path=(), named="", depth=0):
 
 if sys.argv[1] == "serve":
     for line in sys.stdin:
-        print(json.dumps(list(tree(Atspi.get_desktop(0), line.strip() == "everything"))), flush=True)
+        print(json.dumps(answer(lambda: tree(Atspi.get_desktop(0), line.strip() == "everything"))), flush=True)
 elif sys.argv[1] == "list":
-    print("\n".join(n for n, _ in controls()))
+    print("\n".join(n for n, _ in answer(controls)))
 elif sys.argv[2:3] != [""]:
     # "<name" and ">name" are what is at the left and right of the control, for those without a name
     side = {"<": -1, ">": 1}.get(sys.argv[2][0], 0)

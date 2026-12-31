@@ -902,6 +902,8 @@ def global_shortcuts(t, name):
 def tray_icon(t, name):
     """The icon of the tray shows and hides the window, and its menu loads presets, turns the effects off and quits."""
     with t.session() as s:
+        # The desktop looks up the icons by their names, and only an installed application has them where it looks
+        shutil.copytree(Path(__file__).parents[3] / "src/contents/icons", s.root / "data/icons/hicolor/scalable/apps")
         d = Desktop(s)
         begin(s, {"one": [], "two": []}, Window={"showTrayIcon": True})
         for p in ("one", "two"):
