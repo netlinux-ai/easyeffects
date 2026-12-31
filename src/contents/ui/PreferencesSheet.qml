@@ -1091,7 +1091,7 @@ KirigamiSettings.ConfigurationView {
                     id: singleNodePipeline
 
                     label: i18n("Run output effects in a single node") // qmllint disable
-                    subtitle: i18n("Easy Effects is shown as one device in audio tools. External sidechains and the echo canceller do not work in this mode yet. Restart Easy Effects to apply.") // qmllint disable
+                    subtitle: i18n("Easy Effects is shown as one device in audio tools. Restart Easy Effects to apply.") // qmllint disable
                     maximumLineCount: -1
                     isChecked: DbMain.singleNodePipeline
                     onCheckedChanged: {

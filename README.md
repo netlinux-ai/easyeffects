@@ -38,6 +38,87 @@
 >
 > I have nothing to do with the website `easyeffects.org`. It is probably a scam. Be careful! See <https://github.com/wwmm/easyeffects/discussions/5238>
 
+## The NetLinux variant
+
+This repository is a variant of [Easy Effects](https://github.com/wwmm/easyeffects) by Wellington Wallace and its
+contributors, maintained by [NetLinux](https://github.com/netlinux-ai). It includes the upstream changes up to
+27 December 2026 and adds the following. We intend to offer it to upstream as patches. None of it is there yet.
+
+**New features**
+
+- **The output effects can run inside one PipeWire node.** Audio tools then show one Easy Effects device instead of one
+  node for each effect. The effects still run one after the other, in the order that you choose. It is off by default:
+  *Preferences, Experimental Features, Run output effects in a single node*, then restart Easy Effects.
+- **Input processing can be switched off.** Then no microphone is captured and recording applications are left alone:
+  *Preferences, Audio, Enable input processing*.
+- Devices that are not in use are not created.
+
+**Faults fixed**, among others: crashes while effects are added or removed, a freeze while an effect was removed during
+playback, data races at startup, audio of *other* applications being disconnected, silence after WirePlumber restarts,
+and effects that stayed silent after one corrupt sample.
+
+**A test suite that runs the application**, on a computer with no screen and no sound card. It plays sound through the
+effects, measures what comes out, and works the controls of the window with the mouse. See [TESTING.md](TESTING.md),
+which also says what still fails and what is not tested.
+
+**A release rule.** At least 95 % of the tests must pass, and at least 80 % of the C++ lines and of the things a user can
+do must be tested. We publish with known faults listed, because most people never touch the functions concerned, and
+waiting for perfection would keep the fixes from everybody. 100 % remains the aim.
+
+Please report problems with this variant [to us](https://github.com/netlinux-ai/easyeffects/issues), not to the upstream
+project.
+
+### Install the package
+
+There is a package for **Ubuntu 26.04 on 64 bit x86** in the NetLinux repository:
+
+```sh
+sudo curl -fsSL https://packages.netlinux.org.uk/debian/repo-key.gpg -o /usr/share/keyrings/netlinux.asc
+echo "deb [signed-by=/usr/share/keyrings/netlinux.asc] https://packages.netlinux.org.uk/debian resolute main" |
+  sudo tee /etc/apt/sources.list.d/netlinux.list
+sudo apt update
+sudo apt install easyeffects
+```
+
+It replaces the `easyeffects` package of Ubuntu. To go back, remove the two files that the commands above created, and
+run `sudo apt update && sudo apt install --allow-downgrades easyeffects/resolute`.
+
+> [!important]
+> The published package, **8.3.3-2netlinux1, is older than the source code here.** It does not have the fixes of
+> 29 to 31 December. With it, do not change *Activate monitor channel volumes* while the single node is in use, because
+> the application stops responding. Build from source to get the fixes.
+
+### Build it yourself
+
+```sh
+git clone https://github.com/netlinux-ai/easyeffects.git
+cd easyeffects
+packaging/install-deps.sh      # Ubuntu 26.04
+packaging/build-deps.sh        # two libraries that Ubuntu does not have
+export PKG_CONFIG_PATH="$PWD/.dev/deps/lib/pkgconfig"  # to find those two libraries
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
+cmake --build build
+./build/src/easyeffects
+```
+
+[BUILDING.md](BUILDING.md) explains each step, the supported systems and the common problems.
+
+### What is where
+
+| Path | Content |
+|---|---|
+| `src/` | The application, in C++. One group of files for each effect |
+| `src/contents/ui/` | The window, in QML |
+| `src/contents/kcfg/` | The settings and their defaults |
+| `src/single_node.cpp` | The single node design |
+| `CMakeLists.txt`, `src/CMakeLists.txt` | The build |
+| `packaging/` | Scripts that install the dependencies and make the package |
+| `debian/` | The description of the Debian package |
+| `util/tests/` | All the tests. [TESTING.md](TESTING.md) describes them |
+| `po/` | Translations |
+
+The rest of this page is the description from upstream.
+
 ## History and window preview
 
 This application was formerly known as **PulseEffects**, but it was renamed to **Easy Effects** after it started to use GTK4 and
