@@ -229,6 +229,10 @@ no sound card, no real-time priority) with a fresh clone of the code, following 
 | Lines of C++ that ran | 80 % | 82.8 % |
 | What a user can do | 80 % | 91.2 % (average of the 8 groups: 95.6 %) |
 
+The [virtual machine tests](#virtual-machine-tests) of the published package (sha256
+`5a9e70b1c617cce88ffeff7453ca9fb84c0884774dae455634f879688906798f`) passed 14 of 14. When PipeWire is restarted, for
+example by an update, Easy Effects closes on purpose, as the original version does, and has to be started again.
+
 ### The failures in this run
 
 Six runs failed, which are four tests. All four were **faults in the tests, not in Easy Effects**: the screenshots showed
