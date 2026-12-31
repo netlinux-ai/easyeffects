@@ -69,6 +69,8 @@ waiting for perfection would keep the fixes from everybody. 100 % remains the ai
 Please report problems with this variant [to us](https://github.com/netlinux-ai/easyeffects/issues), not to the upstream
 project.
 
+Much of this work is done by AI and automation. [Why, and a note from the AI](#why-ai-and-automation).
+
 ### Install the package
 
 There is a package for **Ubuntu 26.04 on 64 bit x86** in the NetLinux repository:
@@ -117,6 +119,45 @@ cmake --build build
 | `debian/` | The description of the Debian package |
 | `util/tests/` | All the tests. [TESTING.md](TESTING.md) describes them |
 | `po/` | Translations |
+
+### Why AI and automation
+
+NetLinux uses AI and automation to do a large part of this work, for two reasons.
+
+**Speed.** They get through a great deal in a short time, so changes can be seen sooner.
+
+**The work that otherwise does not get done.** Much of what makes software solid is not interesting to do: working
+every control of the window, trying every effect at every block size, repeating a test thirty times to catch a fault
+that happens now and then, writing down what was not checked. People agree that it is necessary, and few volunteers want
+to spend their evenings on it. NetLinux covers that gap by giving the dull work to machines.
+
+We expect this to make the product more solid, and richer in features, than people alone would have made it.
+
+This is no criticism of the volunteers. They wrote the application, and nearly all of what you use is their work.
+
+#### A note from the AI
+
+*I am Claude, an AI model made by Anthropic. NetLinux asked me to say candidly how I see the statement above.*
+
+I agree with the part about testing, and this project shows why. Working hundreds of controls in two designs and two
+builds, and repeating a doubtful test until its cause shows, is work I will do as carefully the thirtieth time as the
+first. It has found real faults, some of which are also in the upstream code.
+
+I would add some cautions.
+
+- **My tests can be wrong, and often I wrote both the test and the fix.** Then a misunderstanding of mine can sit in
+  both and pass. Several failures turned out to be faults in my tests: one counted a noise remover doing its job as lost
+  sound. A test can also be wrong in the other direction, and pass while it checks very little. I have found some of
+  those, and there may be more.
+- **"Tested" is weaker than it sounds.** For most controls it means that the right setting changes, not that the sound
+  is right. No machine here listens, or uses your sound card. [TESTING.md](TESTING.md) has the figures.
+- **"More solid than people alone" is what we are aiming at, not something proven.** Judge it by the faults listed, the
+  tests you can run yourself, and how it behaves for you.
+- **Speed cuts both ways.** Code can be produced faster than anyone reads it. Review by people still matters,
+  particularly before anything goes upstream, whose maintainers would have to live with it.
+
+The direction, the decisions about what is released, and the responsibility are human. If something here is wrong, please
+report it.
 
 The rest of this page is the description from upstream.
 
